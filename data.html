@@ -16,7 +16,7 @@
     }
     * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, sans-serif; }
     body { background: var(--bg); color: var(--text); padding: 20px; max-width: 1280px; margin: 0 auto; }
-    .nav { display: flex; gap: 10px; margin-bottom: 16px; }
+    .nav { display: flex; gap: 10px; margin-bottom: 16px; flex-wrap: wrap; }
     .nav a { color: var(--muted); text-decoration: none; padding: 8px 14px; border-radius: 6px; border: 1px solid var(--border); font-size: 0.88rem; font-weight: 600; }
     .nav a.active { background: var(--accent); color: #0f172a; border-color: var(--accent); }
     .top-bar {
@@ -37,12 +37,12 @@
     .kpi-card { background: var(--surface); padding: 14px 18px; border-radius: 8px; border: 1px solid var(--border); }
     .kpi-label { font-size: 0.78rem; color: var(--muted); text-transform: uppercase; margin-bottom: 4px; }
     .kpi-value { font-size: 1.35rem; font-weight: 700; }
-    .controls { display: flex; gap: 10px; margin-bottom: 14px; }
+    .controls { display: flex; gap: 10px; margin-bottom: 14px; flex-wrap: wrap; }
     input[type="text"], select {
       background: var(--surface); border: 1px solid var(--border); color: var(--text);
       padding: 8px 12px; border-radius: 6px; font-size: 0.9rem;
     }
-    input[type="text"] { flex: 1; }
+    input[type="text"] { flex: 1; min-width: 220px; }
     .table-wrap { background: var(--surface); border-radius: 8px; border: 1px solid var(--border); overflow-x: auto; }
     table { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
     th, td { padding: 10px 12px; text-align: left; border-bottom: 1px solid var(--border); white-space: nowrap; }
@@ -73,6 +73,7 @@
 
   <div class="kpi-grid">
     <div class="kpi-card"><div class="kpi-label">Partidos en Base</div><div class="kpi-value" id="kpiTotal">0</div></div>
+    <div class="kpi-card"><div class="kpi-label">Con Marcador FT Válido</div><div class="kpi-value" id="kpiValidFt">0</div></div>
     <div class="kpi-card"><div class="kpi-label">Success Rate (PDF)</div><div class="kpi-value" id="kpiSuccess">-</div></div>
     <div class="kpi-card"><div class="kpi-label">Overall ROI (PDF)</div><div class="kpi-value" id="kpiRoi">-</div></div>
     <div class="kpi-card"><div class="kpi-label">Yield Cuotas Válidas</div><div class="kpi-value" id="kpiYield">-</div></div>
@@ -149,6 +150,7 @@
     localStorage.removeItem(STORAGE_KEY);
     currentApiPayload = null;
     document.getElementById('kpiTotal').textContent = '0';
+    document.getElementById('kpiValidFt').textContent = '0';
     document.getElementById('kpiSuccess').textContent = '-';
     document.getElementById('kpiRoi').textContent = '-';
     document.getElementById('kpiYield').textContent = '-';
@@ -158,12 +160,16 @@
   }
 
   function applyPayloadToUI(payload) {
-    document.getElementById('kpiTotal').textContent = payload.total_records;
-    document.getElementById('kpiSuccess').textContent = payload.summary.success_rate !== null
-      ? `${payload.summary.success_rate}%` : `${payload.summary.calculated_win_rate}%`;
-    document.getElementById('kpiRoi').textContent = payload.summary.overall_roi !== null
+    const list = Array.isArray(payload.data) ? payload.data : [];
+    const validFtCount = list.filter(m => Number.isFinite(Number(m.home_goals)) && Number.isFinite(Number(m.away_goals))).length;
+
+    document.getElementById('kpiTotal').textContent = payload.total_records ?? list.length;
+    document.getElementById('kpiValidFt').textContent = validFtCount;
+    document.getElementById('kpiSuccess').textContent = payload.summary?.success_rate !== null && payload.summary?.success_rate !== undefined
+      ? `${payload.summary.success_rate}%` : `${payload.summary?.calculated_win_rate ?? 0}%`;
+    document.getElementById('kpiRoi').textContent = payload.summary?.overall_roi !== null && payload.summary?.overall_roi !== undefined
       ? `${payload.summary.overall_roi}%` : '-';
-    document.getElementById('kpiYield').textContent = `${payload.summary.calculated_yield}%`;
+    document.getElementById('kpiYield').textContent = `${payload.summary?.calculated_yield ?? 0}%`;
     document.getElementById('btnDownloadJson').disabled = false;
     document.getElementById('btnClearLocal').disabled = false;
     renderTable();
@@ -195,8 +201,11 @@
   }
 
   function parseSpanishDateToTimestamp(dateStr) {
-    const months = { ene: 0, feb: 1, mar: 2, abr: 3, may: 4, jun: 5, jul: 6, ago: 7, sep: 8, oct: 9, nov: 10, dic: 11,
-                     jan: 0, apr: 3, aug: 7, dec: 11 };
+    const months = {
+      ene: 0, feb: 1, mar: 2, abr: 3, may: 4, jun: 5,
+      jul: 6, ago: 7, sep: 8, oct: 9, nov: 10, dic: 11,
+      jan: 0, apr: 3, aug: 7, dec: 11
+    };
     const m = dateStr.match(/(\d{1,2})\s+([a-záéíóú]{3,4})\s+(\d{4})\s+(\d{2}):(\d{2})/i);
     if (!m) return 0;
     const day = parseInt(m[1], 10);
@@ -274,7 +283,7 @@
 
       const cleanedBody = cleanUrlFragments(bodyChunk);
       const idMatch = bodyChunk.match(/_(\d{6,})/);
-      const matchId = idMatch ? idMatch[1] : `${slice.date}_${i}`;
+      const matchId = idMatch ? `${idMatch[1]}_${i}` : `${slice.date}_${i}`;
 
       const scoresPos = cleanedBody.search(/\b\d+-\d+\s+\d+-\d+\b/);
       let splitIndex = scoresPos;
@@ -293,10 +302,11 @@
       const tailData = parseNumericTail(numericTailText);
 
       let home_goals = null, away_goals = null;
-      if (tailData.ft_score && /^\d+-\d+$/.test(tailData.ft_score)) {
-        const [hg, ag] = tailData.ft_score.split('-').map(Number);
-        home_goals = hg;
-        away_goals = ag;
+      const scoreSource = tailData.ft_score || tailData.ht_score;
+      if (scoreSource && /^\d+-\d+$/.test(scoreSource)) {
+        const [hg, ag] = scoreSource.split('-').map(Number);
+        home_goals = Number.isFinite(hg) ? hg : null;
+        away_goals = Number.isFinite(ag) ? ag : null;
       }
 
       matches.push({
@@ -426,10 +436,14 @@
   }
 
   function parseNumericTail(block) {
-    if (!block) return { ht_score: null, ft_score: null, odds_1x2: null, positions: null, stats: null };
+    if (!block) return { ht_score: null, ft_score: null, odds_1x2: null, positions: null };
     const scoresMatch = block.match(/\b(\d+-\d+)\s+(\d+-\d+)\b/);
     let ht_score = scoresMatch ? scoresMatch[1] : null;
     let ft_score = scoresMatch ? scoresMatch[2] : null;
+    if (!ft_score) {
+      const singleScore = block.match(/\b(\d+-\d+)\b/);
+      if (singleScore) ft_score = singleScore[1];
+    }
     let odds_1x2 = null;
     const oddsMatch = block.match(/\b(\d+\.\d{2})\s+(\d+\.\d{2})\s+(\d+\.\d{2})\b/);
     if (oddsMatch) {
