@@ -3,629 +3,512 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Analytics API — Base de Datos</title>
+  <title>BETAGS - BetMines PDF to API Parser (LocalStorage)</title>
+  <!-- PDF.js desde CDN -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+  <script>
+    pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+  </script>
   <style>
     :root {
-      --bg: #0b0f17;
-      --surface: #121826;
-      --surface-2: #182133;
-      --border: #243049;
-      --text: #e6edf7;
-      --muted: #8b9bb4;
-      --accent: #3b82f6;
-      --accent-hover: #2563eb;
-      --win: #10b981;
+      --bg: #0f172a;
+      --surface: #1e293b;
+      --border: #334155;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --win: #22c55e;
       --loss: #ef4444;
-      --radius: 10px;
     }
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, sans-serif; }
+    body { background: var(--bg); color: var(--text); padding: 20px; max-width: 1280px; margin: 0 auto; }
 
-    * {
-      box-sizing: border-box;
-      margin: 0;
-      padding: 0;
-    }
-
-    body {
-      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-      background: var(--bg);
-      color: var(--text);
-      line-height: 1.45;
-      padding: 20px;
-    }
-
-    .container {
-      max-width: 1200px;
-      margin: 0 auto;
-    }
-
-    header {
-      display: flex;
-      flex-wrap: wrap;
-      justify-content: space-between;
-      align-items: center;
-      gap: 12px;
+    .top-bar {
+      display: flex; flex-wrap: wrap; gap: 12px; justify-content: space-between; align-items: center;
+      background: var(--surface); padding: 16px 20px; border-radius: 10px; border: 1px solid var(--border);
       margin-bottom: 20px;
     }
-
-    h1 {
-      font-size: 1.35rem;
-      font-weight: 600;
-    }
-
-    .header-actions {
-      display: flex;
-      gap: 8px;
-    }
+    .title { font-size: 1.1rem; font-weight: 700; letter-spacing: 0.5px; }
+    .actions { display: flex; gap: 10px; flex-wrap: wrap; }
 
     button {
-      background: var(--surface-2);
-      color: var(--text);
-      border: 1px solid var(--border);
-      padding: 8px 14px;
-      border-radius: 8px;
-      font-size: 0.875rem;
-      cursor: pointer;
-      transition: background 0.15s ease, border-color 0.15s ease;
+      background: var(--accent); color: #0f172a; border: none; padding: 9px 16px;
+      border-radius: 6px; font-weight: 600; cursor: pointer; font-size: 0.9rem; transition: opacity 0.2s;
     }
+    button:hover { opacity: 0.9; }
+    button.secondary { background: transparent; color: var(--text); border: 1px solid var(--border); }
+    button.danger { background: transparent; color: var(--loss); border: 1px solid rgba(239, 68, 68, 0.4); }
+    button:disabled { opacity: 0.4; cursor: not-allowed; }
 
-    button:hover {
-      background: #202b42;
+    .kpi-grid {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; margin-bottom: 20px;
     }
-
-    button.primary {
-      background: var(--accent);
-      border-color: var(--accent);
-      color: #fff;
-      font-weight: 500;
+    .kpi-card {
+      background: var(--surface); padding: 14px 18px; border-radius: 8px; border: 1px solid var(--border);
     }
+    .kpi-label { font-size: 0.78rem; color: var(--muted); text-transform: uppercase; margin-bottom: 4px; }
+    .kpi-value { font-size: 1.35rem; font-weight: 700; }
 
-    button.primary:hover {
-      background: var(--accent-hover);
+    .controls { display: flex; gap: 10px; margin-bottom: 14px; }
+    input[type="text"], select {
+      background: var(--surface); border: 1px solid var(--border); color: var(--text);
+      padding: 8px 12px; border-radius: 6px; font-size: 0.9rem;
     }
+    input[type="text"] { flex: 1; }
 
-    /* Tarjeta de configuración inicial / acceso */
-    .auth-card {
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: var(--radius);
-      padding: 24px;
-      max-width: 520px;
-      margin: 36px auto;
-    }
-
-    .auth-card h2 {
-      font-size: 1.1rem;
-      margin-bottom: 8px;
-    }
-
-    .auth-card p {
-      color: var(--muted);
-      font-size: 0.875rem;
-      margin-bottom: 16px;
-    }
-
-    .field {
-      display: flex;
-      flex-direction: column;
-      gap: 6px;
-    }
-
-    .field label {
-      font-size: 0.78rem;
-      color: var(--muted);
-      font-weight: 500;
-    }
-
-    input, select {
-      background: var(--surface-2);
-      color: var(--text);
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      padding: 8px 10px;
-      font-size: 0.9rem;
-      outline: none;
-    }
-
-    input:focus, select:focus {
-      border-color: var(--accent);
-    }
-
-    /* Barra rápida para cambiar de Google Sheet sin salir del panel */
-    .sheet-bar {
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: var(--radius);
-      padding: 12px 14px;
-      display: grid;
-      grid-template-columns: 1fr auto;
-      gap: 10px;
-      align-items: end;
-      margin-bottom: 12px;
-    }
-
-    /* Estadísticas */
-    .stats-grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
-      gap: 12px;
-      margin-bottom: 16px;
-    }
-
-    .stat-box {
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: var(--radius);
-      padding: 14px 16px;
-    }
-
-    .stat-label {
-      font-size: 0.75rem;
-      color: var(--muted);
-      text-transform: uppercase;
-      letter-spacing: 0.04em;
-    }
-
-    .stat-value {
-      font-size: 1.45rem;
-      font-weight: 700;
-      margin-top: 4px;
-    }
-
-    .pos { color: var(--win); }
-    .neg { color: var(--loss); }
-
-    /* Filtros */
-    .filters {
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: var(--radius);
-      padding: 14px;
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)) auto;
-      gap: 12px;
-      align-items: end;
-      margin-bottom: 16px;
-    }
-
-    .filter-buttons {
-      display: flex;
-      gap: 8px;
-    }
-
-    .status-bar {
-      font-size: 0.85rem;
-      color: var(--muted);
-      margin-bottom: 12px;
-      min-height: 20px;
-    }
-
-    .error-msg {
-      color: var(--loss);
-    }
-
-    /* Tabla */
     .table-wrap {
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: var(--radius);
-      overflow-x: auto;
+      background: var(--surface); border-radius: 8px; border: 1px solid var(--border); overflow-x: auto;
     }
+    table { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
+    th, td { padding: 10px 12px; text-align: left; border-bottom: 1px solid var(--border); white-space: nowrap; }
+    th { background: rgba(15, 23, 42, 0.6); color: var(--muted); font-weight: 600; font-size: 0.78rem; text-transform: uppercase; }
+    tr:hover { background: rgba(255, 255, 255, 0.02); }
 
-    table {
-      width: 100%;
-      border-collapse: collapse;
-      font-size: 0.86rem;
-    }
-
-    th, td {
-      padding: 10px 12px;
-      text-align: left;
-      border-bottom: 1px solid var(--border);
-      white-space: nowrap;
-    }
-
-    th {
-      background: var(--surface-2);
-      color: var(--muted);
-      font-size: 0.76rem;
-      text-transform: uppercase;
-      letter-spacing: 0.03em;
-    }
-
-    tr:last-child td {
-      border-bottom: none;
-    }
-
-    tr:hover td {
-      background: rgba(59, 130, 246, 0.06);
-    }
-
-    .badge {
-      display: inline-block;
-      padding: 2px 8px;
-      border-radius: 999px;
-      font-size: 0.75rem;
-      font-weight: 600;
-    }
-
-    .badge-win {
-      background: rgba(16, 185, 129, 0.15);
-      color: var(--win);
-    }
-
-    .badge-loss {
-      background: rgba(239, 68, 68, 0.15);
-      color: var(--loss);
-    }
-
-    a {
-      color: #60a5fa;
-      text-decoration: none;
-    }
-
-    a:hover {
-      text-decoration: underline;
-    }
-
-    .hidden {
-      display: none !important;
-    }
-
-    @media (max-width: 640px) {
-      .sheet-bar {
-        grid-template-columns: 1fr;
-      }
-    }
+    .badge { padding: 3px 8px; border-radius: 4px; font-weight: 700; font-size: 0.75rem; }
+    .badge.win { background: rgba(34, 197, 94, 0.15); color: var(--win); }
+    .badge.loss { background: rgba(239, 68, 68, 0.15); color: var(--loss); }
+    .empty-state { text-align: center; padding: 40px; color: var(--muted); }
   </style>
 </head>
 <body>
-  <div class="container">
-    <!-- Configuración inicial: API Key y enlace del Google Sheet -->
-    <div id="authSection" class="auth-card hidden">
-      <h2>Configurar conexión a la API</h2>
-      <p>Ingresa tu API Key y el enlace o ID del Google Sheet. Ambos se guardarán en este navegador para futuras visitas.</p>
 
-      <div class="field" style="margin-bottom: 12px;">
-        <label for="apiKeyInput">API Key</label>
-        <input type="password" id="apiKeyInput" placeholder="Ej. MI_CLAVE_SECRETA_2026" autocomplete="off" />
-      </div>
-
-      <div class="field" style="margin-bottom: 16px;">
-        <label for="sheetUrlInput">Enlace o ID del Google Sheet (opcional)</label>
-        <input
-          type="text"
-          id="sheetUrlInput"
-          placeholder="https://docs.google.com/spreadsheets/d/... o ID"
-        />
-      </div>
-
-      <button id="saveConfigBtn" class="primary" style="width: 100%;">Guardar y conectar</button>
-    </div>
-
-    <!-- Aplicación principal -->
-    <div id="appSection" class="hidden">
-      <header>
-        <h1>Panel de Análisis — Base de Datos</h1>
-        <div class="header-actions">
-          <button id="refreshBtn">Actualizar</button>
-          <button id="changeConfigBtn">Ajustes / Clave</button>
-        </div>
-      </header>
-
-      <!-- Cambio rápido de archivo de Google Sheets -->
-      <section class="sheet-bar">
-        <div class="field">
-          <label for="activeSheetInput">Enlace o ID del Google Sheet activo</label>
-          <input
-            type="text"
-            id="activeSheetInput"
-            placeholder="Pega aquí el enlace del nuevo Google Sheet y presiona Cargar..."
-          />
-        </div>
-        <button id="loadSheetBtn" class="primary">Cargar hoja</button>
-      </section>
-
-      <!-- Tarjetas de estadísticas -->
-      <section class="stats-grid" id="statsGrid">
-        <div class="stat-box">
-          <div class="stat-label">Partidos (Filtro)</div>
-          <div class="stat-value" id="statTotal">—</div>
-        </div>
-        <div class="stat-box">
-          <div class="stat-label">Win Rate</div>
-          <div class="stat-value" id="statWinRate">—</div>
-        </div>
-        <div class="stat-box">
-          <div class="stat-label">Yield</div>
-          <div class="stat-value" id="statYield">—</div>
-        </div>
-        <div class="stat-box">
-          <div class="stat-label">Unidades Netas</div>
-          <div class="stat-value" id="statNetUnits">—</div>
-        </div>
-      </section>
-
-      <!-- Filtros -->
-      <section class="filters">
-        <div class="field">
-          <label for="filterLeague">Liga</label>
-          <input type="text" id="filterLeague" placeholder="Ej. Liga MX, Premier..." />
-        </div>
-        <div class="field">
-          <label for="filterResult">Resultado</label>
-          <select id="filterResult">
-            <option value="">Todos</option>
-            <option value="Winning">Winning</option>
-            <option value="Losing">Losing</option>
-          </select>
-        </div>
-        <div class="field">
-          <label for="filterMinOdd">Cuota mín.</label>
-          <input type="number" id="filterMinOdd" step="0.01" placeholder="1.50" />
-        </div>
-        <div class="field">
-          <label for="filterMaxOdd">Cuota máx.</label>
-          <input type="number" id="filterMaxOdd" step="0.01" placeholder="3.00" />
-        </div>
-        <div class="filter-buttons">
-          <button id="applyFiltersBtn" class="primary">Filtrar</button>
-          <button id="clearFiltersBtn">Limpiar</button>
-        </div>
-      </section>
-
-      <div id="statusBar" class="status-bar"></div>
-
-      <!-- Tabla de registros -->
-      <section class="table-wrap">
-        <table>
-          <thead>
-            <tr>
-              <th>Fecha</th>
-              <th>Liga</th>
-              <th>Partido</th>
-              <th>Mercado</th>
-              <th>Cuota</th>
-              <th>FT</th>
-              <th>Resultado</th>
-            </tr>
-          </thead>
-          <tbody id="tableBody">
-            <tr><td colspan="7">Sin datos cargados.</td></tr>
-          </tbody>
-        </table>
-      </section>
+  <div class="top-bar">
+    <div class="title">BETMINES PDF → API JSON (LOCAL STORAGE)</div>
+    <div class="actions">
+      <input type="file" id="pdfInput" accept="application/pdf" hidden />
+      <button id="btnUpload" onclick="document.getElementById('pdfInput').click()">Cargar PDF BetMines</button>
+      <button id="btnDownloadJson" class="secondary" disabled onclick="downloadApiJson()">Descargar API JSON</button>
+      <button id="btnCopyJson" class="secondary" disabled onclick="copyApiJson()">Copiar JSON</button>
+      <button id="btnClearLocal" class="danger" disabled onclick="clearLocalStorageData()">Limpiar LocalStorage</button>
     </div>
   </div>
 
-  <script>
-    // Reemplaza esta URL por la URL de implementación (/exec) de tu Google Apps Script
-    const API_URL = "PEGA_AQUI_TU_URL_DE_APPS_SCRIPT";
-    const STORAGE_KEY = "bet_api_key_v1";
-    const STORAGE_SHEET = "bet_active_sheet_v1";
+  <div class="kpi-grid">
+    <div class="kpi-card">
+      <div class="kpi-label">Partidos Extraídos</div>
+      <div class="kpi-value" id="kpiTotal">0</div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-label">Success Rate (PDF)</div>
+      <div class="kpi-value" id="kpiSuccess">-</div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-label">Overall ROI (PDF)</div>
+      <div class="kpi-value" id="kpiRoi">-</div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-label">Yield Cuotas Válidas</div>
+      <div class="kpi-value" id="kpiYield">-</div>
+    </div>
+  </div>
 
-    const authSection = document.getElementById("authSection");
-    const appSection = document.getElementById("appSection");
-    const apiKeyInput = document.getElementById("apiKeyInput");
-    const sheetUrlInput = document.getElementById("sheetUrlInput");
-    const activeSheetInput = document.getElementById("activeSheetInput");
-    const saveConfigBtn = document.getElementById("saveConfigBtn");
-    const loadSheetBtn = document.getElementById("loadSheetBtn");
-    const changeConfigBtn = document.getElementById("changeConfigBtn");
-    const refreshBtn = document.getElementById("refreshBtn");
-    const applyFiltersBtn = document.getElementById("applyFiltersBtn");
-    const clearFiltersBtn = document.getElementById("clearFiltersBtn");
-    const statusBar = document.getElementById("statusBar");
-    const tableBody = document.getElementById("tableBody");
+  <div class="controls">
+    <input type="text" id="searchInput" placeholder="Filtrar por liga, equipo o mercado..." oninput="renderTable()" />
+    <select id="statusFilter" onchange="renderTable()">
+      <option value="ALL">Todos los resultados</option>
+      <option value="Winning">Solo Winning</option>
+      <option value="Losing">Solo Losing</option>
+    </select>
+  </div>
 
-    function getSavedKey() {
-      return localStorage.getItem(STORAGE_KEY) || "";
-    }
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Fecha</th>
+          <th>Liga</th>
+          <th>Partido</th>
+          <th>Mercado</th>
+          <th>Cuota</th>
+          <th>HT</th>
+          <th>FT</th>
+          <th>1X2 Pre</th>
+          <th>Pos (L/V)</th>
+          <th>Estado</th>
+        </tr>
+      </thead>
+      <tbody id="tableBody">
+        <tr><td colspan="10" class="empty-state">Selecciona un archivo PDF exportado de BetMines para procesar los datos.</td></tr>
+      </tbody>
+    </table>
+  </div>
 
-    function getSavedSheet() {
-      return localStorage.getItem(STORAGE_SHEET) || "";
-    }
+<script>
+  const STORAGE_KEY = 'BETAGS_BETMINES_API_DATA_V1';
 
-    function saveSheetValue(val) {
-      const clean = (val || "").trim();
-      if (clean) {
-        localStorage.setItem(STORAGE_SHEET, clean);
-      } else {
-        localStorage.removeItem(STORAGE_SHEET);
+  // Estado global que actúa como tu respuesta de API en memoria y se sincroniza con localStorage
+  let currentApiPayload = null;
+
+  // Restaurar datos guardados en localStorage al iniciar la página
+  window.addEventListener('DOMContentLoaded', () => {
+    const saved = localStorage.getItem(STORAGE_KEY);
+    if (saved) {
+      try {
+        currentApiPayload = JSON.parse(saved);
+        applyPayloadToUI(currentApiPayload);
+      } catch (err) {
+        localStorage.removeItem(STORAGE_KEY);
       }
-      activeSheetInput.value = clean;
+    }
+  });
+
+  document.getElementById('pdfInput').addEventListener('change', async (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+
+    const btn = document.getElementById('btnUpload');
+    btn.textContent = 'Procesando PDF...';
+    btn.disabled = true;
+
+    try {
+      const parsedPayload = await parseBetminesPdfToApi(file);
+
+      // Si ya existe información en localStorage, fusionar evitando duplicados por ID de partido
+      if (currentApiPayload && Array.isArray(currentApiPayload.data)) {
+        const mergedMap = new Map();
+        for (const item of currentApiPayload.data) {
+          mergedMap.set(item.id, item);
+        }
+        for (const item of parsedPayload.data) {
+          mergedMap.set(item.id, item);
+        }
+        const mergedData = Array.from(mergedMap.values());
+        currentApiPayload = rebuildPayloadSummary(mergedData, file.name);
+      } else {
+        currentApiPayload = parsedPayload;
+      }
+
+      saveToLocalStorage(currentApiPayload);
+      applyPayloadToUI(currentApiPayload);
+
+    } catch (err) {
+      alert('Error al procesar el PDF: ' + err.message);
+    } finally {
+      btn.textContent = 'Cargar PDF BetMines';
+      btn.disabled = false;
+      e.target.value = '';
+    }
+  });
+
+  function saveToLocalStorage(payload) {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
+  }
+
+  function clearLocalStorageData() {
+    localStorage.removeItem(STORAGE_KEY);
+    currentApiPayload = null;
+
+    document.getElementById('kpiTotal').textContent = '0';
+    document.getElementById('kpiSuccess').textContent = '-';
+    document.getElementById('kpiRoi').textContent = '-';
+    document.getElementById('kpiYield').textContent = '-';
+    document.getElementById('searchInput').value = '';
+    document.getElementById('statusFilter').value = 'ALL';
+
+    document.getElementById('btnDownloadJson').disabled = true;
+    document.getElementById('btnCopyJson').disabled = true;
+    document.getElementById('btnClearLocal').disabled = true;
+
+    document.getElementById('tableBody').innerHTML =
+      '<tr><td colspan="10" class="empty-state">LocalStorage limpiado. Selecciona un archivo PDF para cargar datos.</td></tr>';
+  }
+
+  function applyPayloadToUI(payload) {
+    document.getElementById('kpiTotal').textContent = payload.total_records;
+    document.getElementById('kpiSuccess').textContent = payload.summary.success_rate !== null
+      ? `${payload.summary.success_rate}%` : `${payload.summary.calculated_win_rate}%`;
+    document.getElementById('kpiRoi').textContent = payload.summary.overall_roi !== null
+      ? `${payload.summary.overall_roi}%` : '-';
+    document.getElementById('kpiYield').textContent = `${payload.summary.calculated_yield}%`;
+
+    document.getElementById('btnDownloadJson').disabled = false;
+    document.getElementById('btnCopyJson').disabled = false;
+    document.getElementById('btnClearLocal').disabled = false;
+
+    renderTable();
+  }
+
+  function rebuildPayloadSummary(matches, fileName = 'local_storage', pdfSummary = null) {
+    const wins = matches.filter(m => m.is_win).length;
+    const validOddsMatches = matches.filter(m => m.odd !== null && m.odd > 1);
+    const profit = validOddsMatches.reduce((acc, m) => acc + (m.is_win ? (m.odd - 1) : -1), 0);
+    const calcYield = validOddsMatches.length > 0 ? ((profit / validOddsMatches.length) * 100).toFixed(2) : '0.00';
+    const calcWinRate = matches.length > 0 ? ((wins / matches.length) * 100).toFixed(2) : '0.00';
+
+    const baseSummary = pdfSummary || (currentApiPayload && currentApiPayload.summary) || {
+      success_rate: null,
+      overall_roi: null
+    };
+
+    return {
+      status: 'ok',
+      source: 'betmines_pdf_local_storage_api',
+      file_name: fileName,
+      generated_at: new Date().toISOString(),
+      total_records: matches.length,
+      summary: {
+        success_rate: baseSummary.success_rate ?? null,
+        overall_roi: baseSummary.overall_roi ?? null,
+        calculated_win_rate: parseFloat(calcWinRate),
+        calculated_yield: parseFloat(calcYield),
+        valid_odds_count: validOddsMatches.length
+      },
+      data: matches
+    };
+  }
+
+  /**
+   * MOTOR PRINCIPAL: Convierte el PDF de BetMines en una estructura JSON tipo API REST
+   */
+  async function parseBetminesPdfToApi(pdfFile) {
+    const arrayBuffer = await pdfFile.arrayBuffer();
+    const pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+
+    let fullTextLines = [];
+
+    // 1. Extraer texto página por página ordenado por coordenadas visuales (Y desc, X asc)
+    for (let pageNum = 1; pageNum <= pdf.numPages; pageNum++) {
+      const page = await pdf.getPage(pageNum);
+      const textContent = await page.getTextContent();
+
+      const rowsMap = new Map();
+      for (const item of textContent.items) {
+        const y = Math.round(item.transform[5] / 3) * 3;
+        if (!rowsMap.has(y)) rowsMap.set(y, []);
+        rowsMap.get(y).push({ x: item.transform[4], str: item.str });
+      }
+
+      const sortedY = Array.from(rowsMap.keys()).sort((a, b) => b - a);
+      for (const y of sortedY) {
+        const lineText = rowsMap.get(y)
+          .sort((a, b) => a.x - b.x)
+          .map(item => item.str.trim())
+          .filter(Boolean)
+          .join(' ');
+        if (lineText) fullTextLines.push(lineText);
+      }
     }
 
-    function showAuth() {
-      appSection.classList.add("hidden");
-      authSection.classList.remove("hidden");
-      apiKeyInput.value = getSavedKey();
-      sheetUrlInput.value = getSavedSheet();
-      apiKeyInput.focus();
+    // 2. Normalizar saltos de línea dentro de URLs y texto continuo
+    const rawBlob = fullTextLines.join(' ')
+      .replace(/https:\/\/betmines\.\s+com/g, 'https://betmines.com')
+      .replace(/predictions-\s+/g, 'predictions-');
+
+    // 3. Patrón de captura por fila (soporta múltiples mercados y cuotas opcionales)
+    const marketPattern = [
+      'Ambos Equipos Anotan (?:SI|NO)',
+      '(?:Más|Menos) de [\\d.]+ Goles(?: Primera Parte| Segunda Parte)?',
+      '1X2 - [1X2]',
+      'Doble Oportunidad - [1X2]+',
+      'Sin Empate - [12]',
+      'Hándicap Asiático [^\\d]+ [+-]?[\\d.]+'
+    ].join('|');
+
+    const rowRegex = new RegExp(
+      `([a-zA-Z0-9_-]+)\\s+` +
+      `(${marketPattern})\\s+` +
+      `(?:(\\d+\\.\\d{2})\\s+)?` +
+      `([a-z]{3},\\s+\\d{1,2}\\s+[a-z]{3}\\s+\\d{4}\\s+\\d{2}:\\d{2})\\s+` +
+      `(.+?)\\s+` +
+      `(https:\\/\\/betmines\\.com\\/matches\\/[^\\s]+(?:\\s+[^\\s]+)*?_\\d+)\\s+` +
+      `([\\d\\s.-]+?)\\s+` +
+      `(Winning|Losing)` +
+      `(?:\\s+([\\d.]+)\\s*%\\s+([-\\d.]+)\\s*%)?`,
+      'gi'
+    );
+
+    const matches = [];
+    let pdfSummary = { success_rate: null, overall_roi: null };
+    let match;
+
+    while ((match = rowRegex.exec(rawBlob)) !== null) {
+      const [
+        _,
+        strategyName,
+        desiredOutcome,
+        pickOdd,
+        matchDate,
+        leagueAndTeams,
+        rawUrl,
+        numericBlock,
+        status,
+        successRate,
+        overallRoi
+      ] = match;
+
+      if (successRate && overallRoi) {
+        pdfSummary.success_rate = parseFloat(successRate);
+        pdfSummary.overall_roi = parseFloat(overallRoi);
+      }
+
+      const cleanUrl = rawUrl.replace(/\s+/g, '');
+      const matchId = cleanUrl.split('_').pop();
+      const parsedEntities = splitLeagueAndTeams(leagueAndTeams.trim(), cleanUrl);
+      const parsedNumbers = parseNumericTail(numericBlock.trim());
+
+      matches.push({
+        id: matchId,
+        strategy: strategyName.trim(),
+        market: desiredOutcome.trim(),
+        odd: pickOdd ? parseFloat(pickOdd) : null,
+        date: matchDate.trim(),
+        league: parsedEntities.league,
+        home_team: parsedEntities.homeTeam,
+        away_team: parsedEntities.awayTeam,
+        match_name: parsedEntities.matchName,
+        url: cleanUrl,
+        ...parsedNumbers,
+        result: status,
+        is_win: status === 'Winning'
+      });
     }
 
-    function showApp() {
-      authSection.classList.add("hidden");
-      appSection.classList.remove("hidden");
-      activeSheetInput.value = getSavedSheet();
-      loadData();
+    return rebuildPayloadSummary(matches, pdfFile.name, pdfSummary);
+  }
+
+  /**
+   * Separa Liga, Equipo Local y Equipo Visitante apoyándose en el guion " - " y el slug de la URL
+   */
+  function splitLeagueAndTeams(text, url) {
+    const dashIndex = text.lastIndexOf(' - ');
+    if (dashIndex === -1) {
+      return { league: '', homeTeam: text, awayTeam: '', matchName: text };
     }
 
-    function getFilters() {
-      return {
-        league: document.getElementById("filterLeague").value.trim(),
-        result: document.getElementById("filterResult").value.trim(),
-        minOdd: document.getElementById("filterMinOdd").value.trim(),
-        maxOdd: document.getElementById("filterMaxOdd").value.trim()
+    const leftPart = text.slice(0, dashIndex).trim();
+    const awayTeam = text.slice(dashIndex + 3).trim();
+
+    const slugMatch = url.match(/predictions-(.+?)_\d+$/);
+    if (slugMatch) {
+      const fullSlug = slugMatch[1];
+      const awaySlug = normalizeSlug(awayTeam);
+      let homeSlug = fullSlug;
+      if (awaySlug && fullSlug.endsWith('-' + awaySlug)) {
+        homeSlug = fullSlug.slice(0, -(awaySlug.length + 1));
+      }
+
+      const homeWordCount = homeSlug.split('-').filter(Boolean).length;
+      const leftWords = leftPart.split(/\s+/);
+
+      if (leftWords.length > homeWordCount) {
+        const homeTeam = leftWords.slice(-homeWordCount).join(' ');
+        const league = leftWords.slice(0, -homeWordCount).join(' ');
+        return { league, homeTeam, awayTeam, matchName: `${homeTeam} vs ${awayTeam}` };
+      }
+    }
+
+    return { league: leftPart, homeTeam: leftPart, awayTeam, matchName: `${leftPart} vs ${awayTeam}` };
+  }
+
+  function normalizeSlug(str) {
+    return str
+      .toLowerCase()
+      .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '');
+  }
+
+  /**
+   * Extrae marcadores HT/FT, cuotas 1X2, posiciones y estadísticas FT del bloque numérico
+   */
+  function parseNumericTail(block) {
+    const scoreRegex = /(\d+-\d+)\s+(\d+-\d+)\s+(\d+\.\d{2})\s+(\d+\.\d{2})\s+(\d+\.\d{2})(?:\s+(\d+)\s+(\d+))?$/;
+    const tailMatch = block.match(scoreRegex);
+
+    if (!tailMatch) {
+      return { ht_score: null, ft_score: null, odds_1x2: null, positions: null, stats: null };
+    }
+
+    const statsPart = block.slice(0, tailMatch.index).trim();
+    const statTokens = statsPart ? statsPart.split(/\s+/).map(Number).filter(n => !isNaN(n)) : [];
+
+    let stats = null;
+    if (statTokens.length >= 12) {
+      stats = {
+        attacks: { home: statTokens[0], away: statTokens[1] },
+        dangerous_attacks: { home: statTokens[2], away: statTokens[3] },
+        shots_on_goal: { home: statTokens[4], away: statTokens[5] },
+        total_shots: { home: statTokens[6], away: statTokens[7] },
+        possession: { home: statTokens[8], away: statTokens[9] },
+        corners: { home: statTokens[10], away: statTokens[11] }
       };
     }
 
-    function renderStats(stats = {}) {
-      const totalEl = document.getElementById("statTotal");
-      const winRateEl = document.getElementById("statWinRate");
-      const yieldEl = document.getElementById("statYield");
-      const netUnitsEl = document.getElementById("statNetUnits");
+    return {
+      ht_score: tailMatch[1],
+      ft_score: tailMatch[2],
+      odds_1x2: {
+        home: parseFloat(tailMatch[3]),
+        draw: parseFloat(tailMatch[4]),
+        away: parseFloat(tailMatch[5])
+      },
+      positions: {
+        home: tailMatch[6] ? parseInt(tailMatch[6], 10) : null,
+        away: tailMatch[7] ? parseInt(tailMatch[7], 10) : null
+      },
+      stats
+    };
+  }
 
-      const total = stats.totalRows ?? 0;
-      const winRate = stats.winRate ?? 0;
-      const yld = stats.yield ?? 0;
-      const net = stats.netUnits ?? 0;
+  /**
+   * Renderiza los datos filtrados en la tabla
+   */
+  function renderTable() {
+    if (!currentApiPayload) return;
 
-      totalEl.textContent = total.toLocaleString();
-      winRateEl.textContent = `${winRate}%`;
-      yieldEl.textContent = `${yld > 0 ? "+" : ""}${yld}%`;
-      netUnitsEl.textContent = `${net > 0 ? "+" : ""}${net}`;
+    const query = document.getElementById('searchInput').value.toLowerCase();
+    const statusFilter = document.getElementById('statusFilter').value;
+    const tbody = document.getElementById('tableBody');
 
-      yieldEl.className = "stat-value " + (yld > 0 ? "pos" : yld < 0 ? "neg" : "");
-      netUnitsEl.className = "stat-value " + (net > 0 ? "pos" : net < 0 ? "neg" : "");
-    }
-
-    function escapeHtml(value) {
-      if (value === null || value === undefined) return "";
-      return String(value)
-        .replace(/&/g, "&amp;")
-        .replace(/</g, "&lt;")
-        .replace(/>/g, "&gt;")
-        .replace(/"/g, "&quot;");
-    }
-
-    function renderRows(rows = []) {
-      if (!rows.length) {
-        tableBody.innerHTML = `<tr><td colspan="7">No hay registros que coincidan con el filtro.</td></tr>`;
-        return;
-      }
-
-      tableBody.innerHTML = rows.map(row => {
-        const resText = (row["Result"] || "").toString();
-        const lowerRes = resText.toLowerCase();
-        let badgeHtml = escapeHtml(resText || "—");
-
-        if (lowerRes === "winning") {
-          badgeHtml = `<span class="badge badge-win">Winning</span>`;
-        } else if (lowerRes === "losing") {
-          badgeHtml = `<span class="badge badge-loss">Losing</span>`;
-        }
-
-        const matchName = escapeHtml(row["Match"] || "—");
-        const matchUrl = row["Match URL"];
-        const matchCell = matchUrl
-          ? `<a href="${escapeHtml(matchUrl)}" target="_blank" rel="noopener noreferrer">${matchName}</a>`
-          : matchName;
-
-        const oddVal = typeof row["Odd"] === "number" ? row["Odd"].toFixed(2) : escapeHtml(row["Odd"] || "—");
-
-        return `
-          <tr>
-            <td>${escapeHtml(row["Date"] || "—")}</td>
-            <td>${escapeHtml(row["League"] || "—")}</td>
-            <td>${matchCell}</td>
-            <td>${escapeHtml(row["Desired Outcome"] || "—")}</td>
-            <td>${oddVal}</td>
-            <td>${escapeHtml(row["Result FT"] || "—")}</td>
-            <td>${badgeHtml}</td>
-          </tr>
-        `;
-      }).join("");
-    }
-
-    async function loadData() {
-      const apiKey = getSavedKey();
-      if (!apiKey) {
-        showAuth();
-        return;
-      }
-
-      if (!API_URL || API_URL.includes("PEGA_AQUI_TU_URL")) {
-        statusBar.innerHTML = `<span class="error-msg">Configura primero la constante API_URL dentro de index.html.</span>`;
-        return;
-      }
-
-      statusBar.className = "status-bar";
-      statusBar.textContent = "Consultando API...";
-
-      const url = new URL(API_URL);
-      url.searchParams.set("key", apiKey);
-
-      const sheetParam = getSavedSheet();
-      if (sheetParam) {
-        url.searchParams.set("sheet", sheetParam);
-      }
-
-      const filters = getFilters();
-      Object.entries(filters).forEach(([k, v]) => {
-        if (v !== "") url.searchParams.set(k, v);
-      });
-
-      try {
-        const resp = await fetch(url.toString(), { method: "GET", redirect: "follow" });
-        if (!resp.ok) throw new Error(`Error HTTP ${resp.status}`);
-
-        const payload = await resp.json();
-
-        if (payload.status !== "success") {
-          if (payload.code === 401) {
-            localStorage.removeItem(STORAGE_KEY);
-            showAuth();
-            return;
-          }
-          throw new Error(payload.message || "Respuesta no válida de la API.");
-        }
-
-        renderStats(payload.stats);
-        renderRows(payload.data);
-
-        const sourceLabel = payload.sourceSheet?.name
-          ? `Archivo: ${payload.sourceSheet.name} (${payload.sourceSheet.tab || "hoja"})`
-          : "";
-
-        statusBar.textContent = `${sourceLabel ? sourceLabel + " · " : ""}Mostrando ${payload.data.length} registros · Sincronizado: ${new Date(payload.updatedAt).toLocaleString()}`;
-      } catch (err) {
-        statusBar.className = "status-bar error-msg";
-        statusBar.textContent = `Error al cargar datos: ${err.message}`;
-      }
-    }
-
-    saveConfigBtn.addEventListener("click", () => {
-      const keyVal = apiKeyInput.value.trim();
-      if (!keyVal) {
-        apiKeyInput.focus();
-        return;
-      }
-      localStorage.setItem(STORAGE_KEY, keyVal);
-      saveSheetValue(sheetUrlInput.value);
-      showApp();
+    const filtered = currentApiPayload.data.filter(row => {
+      const matchesStatus = statusFilter === 'ALL' || row.result === statusFilter;
+      const matchesText = !query ||
+        row.league.toLowerCase().includes(query) ||
+        row.match_name.toLowerCase().includes(query) ||
+        row.market.toLowerCase().includes(query);
+      return matchesStatus && matchesText;
     });
 
-    apiKeyInput.addEventListener("keydown", (e) => {
-      if (e.key === "Enter") saveConfigBtn.click();
-    });
-
-    loadSheetBtn.addEventListener("click", () => {
-      saveSheetValue(activeSheetInput.value);
-      loadData();
-    });
-
-    activeSheetInput.addEventListener("keydown", (e) => {
-      if (e.key === "Enter") loadSheetBtn.click();
-    });
-
-    changeConfigBtn.addEventListener("click", showAuth);
-    refreshBtn.addEventListener("click", loadData);
-    applyFiltersBtn.addEventListener("click", loadData);
-
-    clearFiltersBtn.addEventListener("click", () => {
-      document.getElementById("filterLeague").value = "";
-      document.getElementById("filterResult").value = "";
-      document.getElementById("filterMinOdd").value = "";
-      document.getElementById("filterMaxOdd").value = "";
-      loadData();
-    });
-
-    // Inicio automático
-    if (getSavedKey()) {
-      showApp();
-    } else {
-      showAuth();
+    if (filtered.length === 0) {
+      tbody.innerHTML = '<tr><td colspan="10" class="empty-state">No hay coincidencias con el filtro actual.</td></tr>';
+      return;
     }
-  </script>
+
+    tbody.innerHTML = filtered.map(r => `
+      <tr>
+        <td>${r.date}</td>
+        <td>${r.league || '-'}</td>
+        <td><strong>${r.home_team}</strong> vs <strong>${r.away_team}</strong></td>
+        <td>${r.market}</td>
+        <td>${r.odd ? r.odd.toFixed(2) : '-'}</td>
+        <td>${r.ht_score || '-'}</td>
+        <td><strong>${r.ft_score || '-'}</strong></td>
+        <td>${r.odds_1x2 ? `${r.odds_1x2.home} / ${r.odds_1x2.draw} / ${r.odds_1x2.away}` : '-'}</td>
+        <td>${r.positions && r.positions.home ? `${r.positions.home}° / ${r.positions.away}°` : '-'}</td>
+        <td><span class="badge ${r.is_win ? 'win' : 'loss'}">${r.result}</span></td>
+      </tr>
+    `).join('');
+  }
+
+  function downloadApiJson() {
+    if (!currentApiPayload) return;
+    const blob = new Blob([JSON.stringify(currentApiPayload, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `betmines_api_${Date.now()}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
+  async function copyApiJson() {
+    if (!currentApiPayload) return;
+    await navigator.clipboard.writeText(JSON.stringify(currentApiPayload, null, 2));
+    const btn = document.getElementById('btnCopyJson');
+    btn.textContent = '¡Copiado!';
+    setTimeout(() => btn.textContent = 'Copiar JSON', 1500);
+  }
+</script>
+
 </body>
 </html>
