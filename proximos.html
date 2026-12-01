@@ -105,6 +105,39 @@
   let historyMatches = [];
   let validScoredHistory = [];
 
+  /**
+   * Convierte cualquier fecha de BetMines ("dom, 01 dic 2024 14:00", "2026-11-28", etc.)
+   * a timestamp numérico real para ordenar de más reciente (2026) a más antiguo.
+   */
+  function parseMatchTimestamp(m) {
+    if (Number.isFinite(Number(m.timestamp)) && Number(m.timestamp) > 100000000000) {
+      return Number(m.timestamp);
+    }
+
+    const dateStr = String(m.date || '').trim();
+    if (!dateStr) return 0;
+
+    const months = {
+      ene: 0, feb: 1, mar: 2, abr: 3, may: 4, jun: 5,
+      jul: 6, ago: 7, sep: 8, set: 8, oct: 9, nov: 10, dic: 11,
+      jan: 0, apr: 3, aug: 7, dec: 11
+    };
+
+    const esMatch = dateStr.match(/(\d{1,2})\s+([a-záéíóú]{3,4})\s+(\d{4})(?:\s+(\d{1,2}):(\d{2}))?/i);
+    if (esMatch) {
+      const day = parseInt(esMatch[1], 10);
+      const monKey = esMatch[2].toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').slice(0, 3);
+      const mon = months[monKey] ?? 0;
+      const year = parseInt(esMatch[3], 10);
+      const hour = esMatch[4] ? parseInt(esMatch[4], 10) : 0;
+      const min = esMatch[5] ? parseInt(esMatch[5], 10) : 0;
+      return new Date(year, mon, day, hour, min).getTime();
+    }
+
+    const parsed = Date.parse(dateStr);
+    return Number.isFinite(parsed) ? parsed : 0;
+  }
+
   function extractGoalsFromMatch(m) {
     let hg = (m.home_goals !== undefined && m.home_goals !== null && m.home_goals !== '')
       ? Number(m.home_goals) : NaN;
@@ -133,9 +166,17 @@
         const parsed = JSON.parse(raw);
         historyMatches = Array.isArray(parsed.data) ? parsed.data : [];
         validScoredHistory = historyMatches
-          .map(m => {
+          .map((m, idx) => {
             const goals = extractGoalsFromMatch(m);
-            return goals ? { ...m, hg: goals.hg, ag: goals.ag, ft_score: goals.ft_score } : null;
+            if (!goals) return null;
+            return {
+              ...m,
+              _origIdx: idx,
+              _ts: parseMatchTimestamp(m),
+              hg: goals.hg,
+              ag: goals.ag,
+              ft_score: goals.ft_score
+            };
           })
           .filter(Boolean);
       }
@@ -170,10 +211,16 @@
     return a === b || a.includes(b) || b.includes(a);
   }
 
+  /**
+   * Toma los 10 partidos MÁS RECIENTES (ordenados del año/fecha más cercana a 2026 hacia atrás)
+   */
   function getLast10SplitStats(teamName, isHome, fallbackGF, fallbackGA) {
     const valid = validScoredHistory
       .filter(m => isHome ? isSameTeam(m.home_team, teamName) : isSameTeam(m.away_team, teamName))
-      .sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0))
+      .sort((a, b) => {
+        if (b._ts !== a._ts) return b._ts - a._ts;
+        return b._origIdx - a._origIdx;
+      })
       .slice(0, 10);
 
     if (valid.length === 0) {
