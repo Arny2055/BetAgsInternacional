@@ -97,11 +97,34 @@
     'newcastle': 'newcastle united',
     'brighton': 'brighton & hove albion',
     'leicester': 'leicester city',
-    'ipswich': 'ipswich town'
+    'ipswich': 'ipswich town',
+    'atletico': 'atletico madrid',
+    'athletic club': 'athletic bilbao'
   };
 
   let historyMatches = [];
   let validScoredHistory = [];
+
+  function extractGoalsFromMatch(m) {
+    let hg = (m.home_goals !== undefined && m.home_goals !== null && m.home_goals !== '')
+      ? Number(m.home_goals) : NaN;
+    let ag = (m.away_goals !== undefined && m.away_goals !== null && m.away_goals !== '')
+      ? Number(m.away_goals) : NaN;
+
+    if (!Number.isFinite(hg) || !Number.isFinite(ag)) {
+      const scoreStr = m.ft_score || m.ht_score || '';
+      const match = String(scoreStr).match(/(\d+)\s*-\s*(\d+)/);
+      if (match) {
+        hg = Number(match[1]);
+        ag = Number(match[2]);
+      }
+    }
+
+    if (Number.isFinite(hg) && Number.isFinite(ag)) {
+      return { hg, ag, ft_score: m.ft_score || `${hg}-${ag}` };
+    }
+    return null;
+  }
 
   window.addEventListener('DOMContentLoaded', () => {
     try {
@@ -110,12 +133,11 @@
         const parsed = JSON.parse(raw);
         historyMatches = Array.isArray(parsed.data) ? parsed.data : [];
         validScoredHistory = historyMatches
-          .map(m => ({
-            ...m,
-            hg: Number.isFinite(Number(m.home_goals)) ? Number(m.home_goals) : null,
-            ag: Number.isFinite(Number(m.away_goals)) ? Number(m.away_goals) : null
-          }))
-          .filter(m => m.hg !== null && m.ag !== null);
+          .map(m => {
+            const goals = extractGoalsFromMatch(m);
+            return goals ? { ...m, hg: goals.hg, ag: goals.ag, ft_score: goals.ft_score } : null;
+          })
+          .filter(Boolean);
       }
     } catch (e) {}
 
@@ -169,8 +191,8 @@
     const detailedMatches = [];
 
     for (const m of valid) {
-      const teamGF = isHome ? m.hg : m.ag;
-      const teamGA = isHome ? m.ag : m.hg;
+      const teamGF = Number(isHome ? m.hg : m.ag);
+      const teamGA = Number(isHome ? m.ag : m.hg);
       gf += teamGF;
       ga += teamGA;
 
@@ -198,8 +220,8 @@
       games: valid.length,
       totalGF: gf,
       totalGA: ga,
-      avgGF: avgGF > 0 ? avgGF : fallbackGF,
-      avgGA: avgGA > 0 ? avgGA : fallbackGA,
+      avgGF,
+      avgGA,
       recentMatches: detailedMatches
     };
   }
@@ -279,9 +301,9 @@
         <td>${m.time}</td>
         <td>${m.competition}</td>
         <td><strong>${m.homeTeam}</strong></td>
-        <td>GF: <strong>${m.homeStats.avgGF.toFixed(2)}</strong> | GA: <strong>${m.homeStats.avgGA.toFixed(2)}</strong></td>
+        <td>GF: <strong>${Number(m.homeStats.avgGF).toFixed(2)}</strong> | GA: <strong>${Number(m.homeStats.avgGA).toFixed(2)}</strong></td>
         <td><strong>${m.awayTeam}</strong></td>
-        <td>GF: <strong>${m.awayStats.avgGF.toFixed(2)}</strong> | GA: <strong>${m.awayStats.avgGA.toFixed(2)}</strong></td>
+        <td>GF: <strong>${Number(m.awayStats.avgGF).toFixed(2)}</strong> | GA: <strong>${Number(m.awayStats.avgGA).toFixed(2)}</strong></td>
         <td>
           <span class="tag ${m.homeStats.games > 0 ? 'db' : 'fb'}">L: ${m.homeSource}</span>
           <span class="tag ${m.awayStats.games > 0 ? 'db' : 'fb'}">V: ${m.awaySource}</span>
