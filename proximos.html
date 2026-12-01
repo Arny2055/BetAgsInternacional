@@ -1,0 +1,272 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>BETAGS - Próximos Partidos y Promedios L10 (proximos.html)</title>
+  <style>
+    :root {
+      --bg: #0f172a; --surface: #1e293b; --border: #334155;
+      --text: #f8fafc; --muted: #94a3b8; --accent: #38bdf8;
+      --ok: #22c55e; --warn: #f59e0b;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, sans-serif; }
+    body { background: var(--bg); color: var(--text); padding: 20px; max-width: 1280px; margin: 0 auto; }
+    .nav { display: flex; gap: 10px; margin-bottom: 16px; }
+    .nav a { color: var(--muted); text-decoration: none; padding: 8px 14px; border-radius: 6px; border: 1px solid var(--border); font-size: 0.88rem; font-weight: 600; }
+    .nav a.active { background: var(--accent); color: #0f172a; border-color: var(--accent); }
+    .panel { background: var(--surface); padding: 18px 20px; border-radius: 10px; border: 1px solid var(--border); margin-bottom: 20px; }
+    .panel-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; flex-wrap: wrap; gap: 10px; }
+    h1 { font-size: 1.1rem; font-weight: 700; }
+    .status-pill { font-size: 0.8rem; padding: 4px 10px; border-radius: 99px; background: rgba(56, 189, 248, 0.15); color: var(--accent); }
+    textarea {
+      width: 100%; height: 150px; background: #0f172a; color: var(--text); border: 1px solid var(--border);
+      border-radius: 8px; padding: 12px; font-family: monospace; font-size: 0.82rem; resize: vertical; margin-bottom: 12px;
+    }
+    .actions { display: flex; gap: 10px; flex-wrap: wrap; }
+    button {
+      background: var(--accent); color: #0f172a; border: none; padding: 9px 16px;
+      border-radius: 6px; font-weight: 600; cursor: pointer; font-size: 0.9rem;
+    }
+    button.secondary { background: transparent; color: var(--text); border: 1px solid var(--border); }
+    button.go { background: var(--ok); color: #0f172a; }
+    .table-wrap { background: var(--surface); border-radius: 8px; border: 1px solid var(--border); overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
+    th, td { padding: 10px 12px; text-align: left; border-bottom: 1px solid var(--border); white-space: nowrap; }
+    th { background: rgba(15, 23, 42, 0.6); color: var(--muted); font-weight: 600; font-size: 0.76rem; text-transform: uppercase; }
+    .tag { font-size: 0.74rem; padding: 2px 7px; border-radius: 4px; font-weight: 600; }
+    .tag.db { background: rgba(34, 197, 94, 0.15); color: var(--ok); }
+    .tag.fb { background: rgba(245, 158, 11, 0.15); color: var(--warn); }
+    .empty-state { text-align: center; padding: 36px; color: var(--muted); }
+  </style>
+</head>
+<body>
+
+  <nav class="nav">
+    <a href="index.html">1. Pronósticos Poisson (index.html)</a>
+    <a href="proximos.html" class="active">2. Cargar Próximos (proximos.html)</a>
+    <a href="data.html">3. Base Histórica PDF (data.html)</a>
+  </nav>
+
+  <div class="panel">
+    <div class="panel-header">
+      <h1>CARGAR PRÓXIMOS PARTIDOS (FORMATO SOCCERSTATS)</h1>
+      <span class="status-pill" id="dbStatus">Verificando base histórica...</span>
+    </div>
+    <textarea id="rawPaste" placeholder="Pega aquí la tabla completa copiada (desde Competition hasta stats)..."></textarea>
+    <div class="actions">
+      <button onclick="processUpcomingText()">Procesar y Calcular Promedios (Últimos 10 L/V)</button>
+      <button class="go" id="btnSendPoisson" style="display:none;" onclick="window.location.href='index.html'">Ver Probabilidades Poisson en index.html →</button>
+      <button class="secondary" onclick="clearUpcoming()">Limpiar Próximos</button>
+    </div>
+  </div>
+
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Hora</th>
+          <th>Competición</th>
+          <th>Local (Últ. 10 Casa)</th>
+          <th>GF / GA Local</th>
+          <th>Visitante (Últ. 10 Fuera)</th>
+          <th>GF / GA Visita</th>
+          <th>Origen Datos</th>
+        </tr>
+      </thead>
+      <tbody id="previewBody">
+        <tr><td colspan="7" class="empty-state">Pega los próximos partidos arriba y haz clic en "Procesar".</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+<script>
+  const HISTORY_KEY = 'BETAGS_BETMINES_API_DATA_V1';
+  const UPCOMING_KEY = 'BETAGS_PROXIMOS_POISSON_V1';
+
+  const TEAM_ALIASES = {
+    'man city': 'manchester city',
+    'man utd': 'manchester united',
+    'nottm forest': 'nottingham forest',
+    'leeds utd': 'leeds united',
+    'sheff utd': 'sheffield united',
+    'sheff wed': 'sheffield wednesday',
+    'wolves': 'wolverhampton wanderers',
+    'spurs': 'tottenham hotspur',
+    'west ham': 'west ham united',
+    'newcastle': 'newcastle united',
+    'brighton': 'brighton & hove albion',
+    'leicester': 'leicester city',
+    'ipswich': 'ipswich town'
+  };
+
+  let historyMatches = [];
+
+  window.addEventListener('DOMContentLoaded', () => {
+    try {
+      const raw = localStorage.getItem(HISTORY_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        historyMatches = Array.isArray(parsed.data) ? parsed.data : [];
+      }
+    } catch (e) {}
+
+    const statusEl = document.getElementById('dbStatus');
+    statusEl.textContent = historyMatches.length > 0
+      ? `Base histórica activa: ${historyMatches.length} partidos`
+      : 'Sin PDF en data.html (usará GF/GA pegados como respaldo)';
+
+    const savedUpcoming = localStorage.getItem(UPCOMING_KEY);
+    if (savedUpcoming) {
+      try {
+        const list = JSON.parse(savedUpcoming);
+        if (list.length > 0) renderPreview(list);
+      } catch (e) {}
+    }
+  });
+
+  function normalizeTeamName(name) {
+    const clean = name.toLowerCase()
+      .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^a-z0-9\s]/g, ' ')
+      .replace(/\s+/g, ' ').trim();
+    return TEAM_ALIASES[clean] || clean;
+  }
+
+  function isSameTeam(dbTeam, targetTeam) {
+    const a = normalizeTeamName(dbTeam);
+    const b = normalizeTeamName(targetTeam);
+    if (!a || !b) return false;
+    return a === b || a.includes(b) || b.includes(a);
+  }
+
+  /**
+   * Busca los últimos 10 partidos del equipo en su condición exacta (Local en casa / Visitante fuera)
+   */
+  function getLast10SplitStats(teamName, isHome) {
+    const valid = historyMatches
+      .filter(m => m.home_goals !== null && m.away_goals !== null)
+      .filter(m => isHome ? isSameTeam(m.home_team, teamName) : isSameTeam(m.away_team, teamName))
+      .sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0))
+      .slice(0, 10);
+
+    if (valid.length === 0) return null;
+
+    let gf = 0, ga = 0;
+    for (const m of valid) {
+      if (isHome) {
+        gf += m.home_goals;
+        ga += m.away_goals;
+      } else {
+        gf += m.away_goals;
+        ga += m.home_goals;
+      }
+    }
+
+    return {
+      games: valid.length,
+      avgGF: +(gf / valid.length).toFixed(3),
+      avgGA: +(ga / valid.length).toFixed(3),
+      recentMatches: valid.map(m => `${m.home_team} ${m.ft_score} ${m.away_team}`)
+    };
+  }
+
+  /**
+   * Parsea el formato pegado de Soccerstats (tolerante a saltos de línea entre columnas)
+   */
+  function parseSoccerstatsPaste(rawText) {
+    // Limpiar encabezado si viene incluido y normalizar espacios/tabs a tokens separados por tabulación o salto
+    const cleaned = rawText
+      .replace(/^Competition[\s\S]*?Match\s*/i, '')
+      .replace(/\r/g, '');
+
+    // Dividir por la palabra "stats" que cierra cada bloque de partido
+    const blocks = cleaned.split(/\bstats\b/i).map(b => b.trim()).filter(Boolean);
+    const results = [];
+
+    for (const block of blocks) {
+      // Buscar el patrón central: home <EquipoLocal> <HH:MM> <EquipoVisitante> away
+      const coreMatch = block.match(/\bhome\s+([^\t\n]+?)\s+(\d{1,2}:\d{2})\s+([^\t\n]+?)\s+away\b/i);
+      if (!coreMatch) continue;
+
+      const homeTeam = coreMatch[1].trim();
+      const time = coreMatch[2].trim();
+      const awayTeam = coreMatch[3].trim();
+
+      const beforeCore = block.slice(0, coreMatch.index).trim();
+      const afterCore = block.slice(coreMatch.index + coreMatch[0].length).trim();
+
+      // Extraer competición (primera línea o texto antes del primer número decimal)
+      const compMatch = beforeCore.match(/^([^\n\t0-9]+?)(?=\s+\d|\n|\t)/);
+      const competition = compMatch ? compMatch[1].trim() : 'Liga';
+
+      // Extraer métricas pegadas de respaldo (en el bloque izquierdo: GA GF TG; en el derecho: TG GF GA)
+      const leftNums = (beforeCore.match(/\d+\.\d+/g) || []).map(Number);
+      // Orden en columna izquierda: PPG, GA, GF, TG -> GA = leftNums[1], GF = leftNums[2]
+      const pastedHomeGA = leftNums.length >= 3 ? leftNums[1] : 1.20;
+      const pastedHomeGF = leftNums.length >= 3 ? leftNums[2] : 1.20;
+
+      const rightNums = (afterCore.match(/\d+\.\d+/g) || []).map(Number);
+      // Orden en columna derecha: TG, GF, GA, PPG -> GF = rightNums[1], GA = rightNums[2]
+      const pastedAwayGF = rightNums.length >= 3 ? rightNums[1] : 1.20;
+      const pastedAwayGA = rightNums.length >= 3 ? rightNums[2] : 1.20;
+
+      // Consultar últimos 10 partidos reales en data.html (Local en casa / Visitante fuera)
+      const homeL10 = getLast10SplitStats(homeTeam, true);
+      const awayL10 = getLast10SplitStats(awayTeam, false);
+
+      results.push({
+        competition,
+        time,
+        homeTeam,
+        awayTeam,
+        homeStats: homeL10 || { games: 0, avgGF: pastedHomeGF, avgGA: pastedHomeGA, recentMatches: [] },
+        awayStats: awayL10 || { games: 0, avgGF: pastedAwayGF, avgGA: pastedAwayGA, recentMatches: [] },
+        homeSource: homeL10 ? `PDF L10 (${homeL10.games}P)` : 'Tabla Pegada',
+        awaySource: awayL10 ? `PDF L10 (${awayL10.games}P)` : 'Tabla Pegada'
+      });
+    }
+
+    return results;
+  }
+
+  function processUpcomingText() {
+    const raw = document.getElementById('rawPaste').value.trim();
+    if (!raw) return alert('Pega primero los partidos en el cuadro de texto.');
+
+    const parsed = parseSoccerstatsPaste(raw);
+    if (parsed.length === 0) {
+      return alert('No se detectaron partidos con el formato esperado (home EquipoLocal Hora EquipoVisitante away).');
+    }
+
+    localStorage.setItem(UPCOMING_KEY, JSON.stringify(parsed));
+    renderPreview(parsed);
+  }
+
+  function clearUpcoming() {
+    localStorage.removeItem(UPCOMING_KEY);
+    document.getElementById('rawPaste').value = '';
+    document.getElementById('btnSendPoisson').style.display = 'none';
+    document.getElementById('previewBody').innerHTML = '<tr><td colspan="7" class="empty-state">Lista limpiada.</td></tr>';
+  }
+
+  function renderPreview(list) {
+    document.getElementById('btnSendPoisson').style.display = 'inline-block';
+    document.getElementById('previewBody').innerHTML = list.map(m => `
+      <tr>
+        <td>${m.time}</td>
+        <td>${m.competition}</td>
+        <td><strong>${m.homeTeam}</strong></td>
+        <td>GF: <strong>${m.homeStats.avgGF.toFixed(2)}</strong> | GA: <strong>${m.homeStats.avgGA.toFixed(2)}</strong></td>
+        <td><strong>${m.awayTeam}</strong></td>
+        <td>GF: <strong>${m.awayStats.avgGF.toFixed(2)}</strong> | GA: <strong>${m.awayStats.avgGA.toFixed(2)}</strong></td>
+        <td>
+          <span class="tag ${m.homeStats.games > 0 ? 'db' : 'fb'}">L: ${m.homeSource}</span>
+          <span class="tag ${m.awayStats.games > 0 ? 'db' : 'fb'}">V: ${m.awaySource}</span>
+        </td>
+      </tr>
+    `).join('');
+  }
+</script>
+</body>
+</html>
