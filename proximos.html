@@ -142,6 +142,7 @@
 
   /**
    * Busca los últimos 10 partidos del equipo en su condición exacta (Local en casa / Visitante fuera)
+   * y guarda el detalle estructurado de cada partido para visualizarlo en index.html
    */
   function getLast10SplitStats(teamName, isHome) {
     const valid = historyMatches
@@ -153,39 +154,50 @@
     if (valid.length === 0) return null;
 
     let gf = 0, ga = 0;
+    const detailedMatches = [];
+
     for (const m of valid) {
-      if (isHome) {
-        gf += m.home_goals;
-        ga += m.away_goals;
-      } else {
-        gf += m.away_goals;
-        ga += m.home_goals;
-      }
+      const teamGF = isHome ? m.home_goals : m.away_goals;
+      const teamGA = isHome ? m.away_goals : m.home_goals;
+      gf += teamGF;
+      ga += teamGA;
+
+      let outcome = 'E';
+      if (teamGF > teamGA) outcome = 'G';
+      else if (teamGF < teamGA) outcome = 'P';
+
+      detailedMatches.push({
+        date: m.date || '-',
+        league: m.league || '-',
+        home_team: m.home_team,
+        away_team: m.away_team,
+        ft_score: m.ft_score,
+        ht_score: m.ht_score || '-',
+        gf: teamGF,
+        ga: teamGA,
+        outcome
+      });
     }
 
     return {
       games: valid.length,
+      totalGF: gf,
+      totalGA: ga,
       avgGF: +(gf / valid.length).toFixed(3),
       avgGA: +(ga / valid.length).toFixed(3),
-      recentMatches: valid.map(m => `${m.home_team} ${m.ft_score} ${m.away_team}`)
+      recentMatches: detailedMatches
     };
   }
 
-  /**
-   * Parsea el formato pegado de Soccerstats (tolerante a saltos de línea entre columnas)
-   */
   function parseSoccerstatsPaste(rawText) {
-    // Limpiar encabezado si viene incluido y normalizar espacios/tabs a tokens separados por tabulación o salto
     const cleaned = rawText
       .replace(/^Competition[\s\S]*?Match\s*/i, '')
       .replace(/\r/g, '');
 
-    // Dividir por la palabra "stats" que cierra cada bloque de partido
     const blocks = cleaned.split(/\bstats\b/i).map(b => b.trim()).filter(Boolean);
     const results = [];
 
     for (const block of blocks) {
-      // Buscar el patrón central: home <EquipoLocal> <HH:MM> <EquipoVisitante> away
       const coreMatch = block.match(/\bhome\s+([^\t\n]+?)\s+(\d{1,2}:\d{2})\s+([^\t\n]+?)\s+away\b/i);
       if (!coreMatch) continue;
 
@@ -196,22 +208,17 @@
       const beforeCore = block.slice(0, coreMatch.index).trim();
       const afterCore = block.slice(coreMatch.index + coreMatch[0].length).trim();
 
-      // Extraer competición (primera línea o texto antes del primer número decimal)
       const compMatch = beforeCore.match(/^([^\n\t0-9]+?)(?=\s+\d|\n|\t)/);
       const competition = compMatch ? compMatch[1].trim() : 'Liga';
 
-      // Extraer métricas pegadas de respaldo (en el bloque izquierdo: GA GF TG; en el derecho: TG GF GA)
       const leftNums = (beforeCore.match(/\d+\.\d+/g) || []).map(Number);
-      // Orden en columna izquierda: PPG, GA, GF, TG -> GA = leftNums[1], GF = leftNums[2]
       const pastedHomeGA = leftNums.length >= 3 ? leftNums[1] : 1.20;
       const pastedHomeGF = leftNums.length >= 3 ? leftNums[2] : 1.20;
 
       const rightNums = (afterCore.match(/\d+\.\d+/g) || []).map(Number);
-      // Orden en columna derecha: TG, GF, GA, PPG -> GF = rightNums[1], GA = rightNums[2]
       const pastedAwayGF = rightNums.length >= 3 ? rightNums[1] : 1.20;
       const pastedAwayGA = rightNums.length >= 3 ? rightNums[2] : 1.20;
 
-      // Consultar últimos 10 partidos reales en data.html (Local en casa / Visitante fuera)
       const homeL10 = getLast10SplitStats(homeTeam, true);
       const awayL10 = getLast10SplitStats(awayTeam, false);
 
@@ -220,8 +227,8 @@
         time,
         homeTeam,
         awayTeam,
-        homeStats: homeL10 || { games: 0, avgGF: pastedHomeGF, avgGA: pastedHomeGA, recentMatches: [] },
-        awayStats: awayL10 || { games: 0, avgGF: pastedAwayGF, avgGA: pastedAwayGA, recentMatches: [] },
+        homeStats: homeL10 || { games: 0, totalGF: 0, totalGA: 0, avgGF: pastedHomeGF, avgGA: pastedHomeGA, recentMatches: [] },
+        awayStats: awayL10 || { games: 0, totalGF: 0, totalGA: 0, avgGF: pastedAwayGF, avgGA: pastedAwayGA, recentMatches: [] },
         homeSource: homeL10 ? `PDF L10 (${homeL10.games}P)` : 'Tabla Pegada',
         awaySource: awayL10 ? `PDF L10 (${awayL10.games}P)` : 'Tabla Pegada'
       });
