@@ -147,13 +147,67 @@
   let loadedMatches = [];
   let selectedIndex = null;
 
+  function resolveRecentGoals(rm, isHome) {
+    let gf = (rm.gf !== undefined && rm.gf !== null && rm.gf !== '') ? Number(rm.gf) : NaN;
+    let ga = (rm.ga !== undefined && rm.ga !== null && rm.ga !== '') ? Number(rm.ga) : NaN;
+
+    if (!Number.isFinite(gf) || !Number.isFinite(ga)) {
+      const m = String(rm.ft_score || '').match(/(\d+)\s*-\s*(\d+)/);
+      if (m) {
+        const hg = Number(m[1]);
+        const ag = Number(m[2]);
+        gf = isHome ? hg : ag;
+        ga = isHome ? ag : hg;
+      } else {
+        gf = 0;
+        ga = 0;
+      }
+    }
+
+    let outcome = rm.outcome;
+    if (!outcome || outcome === 'E') {
+      if (gf > ga) outcome = 'G';
+      else if (gf < ga) outcome = 'P';
+      else outcome = 'E';
+    }
+
+    return { gf, ga, outcome };
+  }
+
+  function hydrateStatsObj(statsObj, isHome) {
+    const rawList = Array.isArray(statsObj.recentMatches) ? statsObj.recentMatches : [];
+    const hydratedList = rawList.map(rm => {
+      const g = resolveRecentGoals(rm, isHome);
+      return { ...rm, gf: g.gf, ga: g.ga, outcome: g.outcome };
+    });
+
+    if (hydratedList.length > 0) {
+      const totalGF = hydratedList.reduce((acc, x) => acc + x.gf, 0);
+      const totalGA = hydratedList.reduce((acc, x) => acc + x.ga, 0);
+      const avgGF = +(totalGF / hydratedList.length).toFixed(3);
+      const avgGA = +(totalGA / hydratedList.length).toFixed(3);
+      return { ...statsObj, totalGF, totalGA, avgGF, avgGA, recentMatches: hydratedList };
+    }
+
+    return {
+      ...statsObj,
+      avgGF: Number(statsObj.avgGF) || 1.20,
+      avgGA: Number(statsObj.avgGA) || 1.20,
+      recentMatches: []
+    };
+  }
+
   window.addEventListener('DOMContentLoaded', () => {
     const raw = localStorage.getItem(UPCOMING_KEY);
     if (!raw) return;
     try {
       const matches = JSON.parse(raw);
       if (Array.isArray(matches) && matches.length > 0) {
-        loadedMatches = matches;
+        loadedMatches = matches.map(m => ({
+          ...m,
+          homeStats: hydrateStatsObj(m.homeStats || {}, true),
+          awayStats: hydrateStatsObj(m.awayStats || {}, false)
+        }));
         renderPoissonTable(loadedMatches);
       }
     } catch (e) {}
@@ -306,7 +360,7 @@
     return `
       <div class="team-card">
         <div class="team-card-header">
-          <span class="team-card-title">${teamName} — ${roleLabel} (${list.length}P | Total ${statsObj.totalGF ?? '-'}GF / ${statsObj.totalGA ?? '-'}GA)</span>
+          <span class="team-card-title">${teamName} — ${roleLabel} (${list.length}P | Total ${statsObj.totalGF}GF / ${statsObj.totalGA}GA)</span>
           <span class="team-card-metrics">Prom. GF: ${Number(statsObj.avgGF).toFixed(2)} | Prom. GA: ${Number(statsObj.avgGA).toFixed(2)}</span>
         </div>
         <div style="overflow-x:auto;">
