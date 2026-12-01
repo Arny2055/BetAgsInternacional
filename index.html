@@ -83,14 +83,14 @@
       background: var(--accent-hover);
     }
 
-    /* Modal / Tarjeta de API Key */
+    /* Tarjeta de configuración inicial / acceso */
     .auth-card {
       background: var(--surface);
       border: 1px solid var(--border);
       border-radius: var(--radius);
       padding: 24px;
-      max-width: 440px;
-      margin: 40px auto;
+      max-width: 520px;
+      margin: 36px auto;
     }
 
     .auth-card h2 {
@@ -128,6 +128,19 @@
 
     input:focus, select:focus {
       border-color: var(--accent);
+    }
+
+    /* Barra rápida para cambiar de Google Sheet sin salir del panel */
+    .sheet-bar {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 12px 14px;
+      display: grid;
+      grid-template-columns: 1fr auto;
+      gap: 10px;
+      align-items: end;
+      margin-bottom: 12px;
     }
 
     /* Estadísticas */
@@ -257,19 +270,36 @@
     .hidden {
       display: none !important;
     }
+
+    @media (max-width: 640px) {
+      .sheet-bar {
+        grid-template-columns: 1fr;
+      }
+    }
   </style>
 </head>
 <body>
   <div class="container">
-    <!-- Pantalla inicial para pedir la API Key una sola vez -->
+    <!-- Configuración inicial: API Key y enlace del Google Sheet -->
     <div id="authSection" class="auth-card hidden">
-      <h2>Configurar acceso a la API</h2>
-      <p>Ingresa tu API Key una sola vez. Quedará guardada localmente en este navegador.</p>
-      <div class="field" style="margin-bottom: 14px;">
+      <h2>Configurar conexión a la API</h2>
+      <p>Ingresa tu API Key y el enlace o ID del Google Sheet. Ambos se guardarán en este navegador para futuras visitas.</p>
+
+      <div class="field" style="margin-bottom: 12px;">
         <label for="apiKeyInput">API Key</label>
         <input type="password" id="apiKeyInput" placeholder="Ej. MI_CLAVE_SECRETA_2026" autocomplete="off" />
       </div>
-      <button id="saveKeyBtn" class="primary" style="width: 100%;">Guardar y conectar</button>
+
+      <div class="field" style="margin-bottom: 16px;">
+        <label for="sheetUrlInput">Enlace o ID del Google Sheet (opcional)</label>
+        <input
+          type="text"
+          id="sheetUrlInput"
+          placeholder="https://docs.google.com/spreadsheets/d/... o ID"
+        />
+      </div>
+
+      <button id="saveConfigBtn" class="primary" style="width: 100%;">Guardar y conectar</button>
     </div>
 
     <!-- Aplicación principal -->
@@ -278,9 +308,22 @@
         <h1>Panel de Análisis — Base de Datos</h1>
         <div class="header-actions">
           <button id="refreshBtn">Actualizar</button>
-          <button id="changeKeyBtn">Cambiar clave</button>
+          <button id="changeConfigBtn">Ajustes / Clave</button>
         </div>
       </header>
+
+      <!-- Cambio rápido de archivo de Google Sheets -->
+      <section class="sheet-bar">
+        <div class="field">
+          <label for="activeSheetInput">Enlace o ID del Google Sheet activo</label>
+          <input
+            type="text"
+            id="activeSheetInput"
+            placeholder="Pega aquí el enlace del nuevo Google Sheet y presiona Cargar..."
+          />
+        </div>
+        <button id="loadSheetBtn" class="primary">Cargar hoja</button>
+      </section>
 
       <!-- Tarjetas de estadísticas -->
       <section class="stats-grid" id="statsGrid">
@@ -356,14 +399,18 @@
 
   <script>
     // Reemplaza esta URL por la URL de implementación (/exec) de tu Google Apps Script
-    const API_URL = "https://docs.google.com/spreadsheets/d/1cQHT0Jg-2lD1g9inXCPKtXADh3DBoCsgrFvutOg5STg/edit?usp=drivesdk";
+    const API_URL = "PEGA_AQUI_TU_URL_DE_APPS_SCRIPT";
     const STORAGE_KEY = "bet_api_key_v1";
+    const STORAGE_SHEET = "bet_active_sheet_v1";
 
     const authSection = document.getElementById("authSection");
     const appSection = document.getElementById("appSection");
     const apiKeyInput = document.getElementById("apiKeyInput");
-    const saveKeyBtn = document.getElementById("saveKeyBtn");
-    const changeKeyBtn = document.getElementById("changeKeyBtn");
+    const sheetUrlInput = document.getElementById("sheetUrlInput");
+    const activeSheetInput = document.getElementById("activeSheetInput");
+    const saveConfigBtn = document.getElementById("saveConfigBtn");
+    const loadSheetBtn = document.getElementById("loadSheetBtn");
+    const changeConfigBtn = document.getElementById("changeConfigBtn");
     const refreshBtn = document.getElementById("refreshBtn");
     const applyFiltersBtn = document.getElementById("applyFiltersBtn");
     const clearFiltersBtn = document.getElementById("clearFiltersBtn");
@@ -374,16 +421,32 @@
       return localStorage.getItem(STORAGE_KEY) || "";
     }
 
-    function showAuth(prefill = "") {
+    function getSavedSheet() {
+      return localStorage.getItem(STORAGE_SHEET) || "";
+    }
+
+    function saveSheetValue(val) {
+      const clean = (val || "").trim();
+      if (clean) {
+        localStorage.setItem(STORAGE_SHEET, clean);
+      } else {
+        localStorage.removeItem(STORAGE_SHEET);
+      }
+      activeSheetInput.value = clean;
+    }
+
+    function showAuth() {
       appSection.classList.add("hidden");
       authSection.classList.remove("hidden");
-      apiKeyInput.value = prefill;
+      apiKeyInput.value = getSavedKey();
+      sheetUrlInput.value = getSavedSheet();
       apiKeyInput.focus();
     }
 
     function showApp() {
       authSection.classList.add("hidden");
       appSection.classList.remove("hidden");
+      activeSheetInput.value = getSavedSheet();
       loadData();
     }
 
@@ -482,6 +545,11 @@
       const url = new URL(API_URL);
       url.searchParams.set("key", apiKey);
 
+      const sheetParam = getSavedSheet();
+      if (sheetParam) {
+        url.searchParams.set("sheet", sheetParam);
+      }
+
       const filters = getFilters();
       Object.entries(filters).forEach(([k, v]) => {
         if (v !== "") url.searchParams.set(k, v);
@@ -504,31 +572,43 @@
 
         renderStats(payload.stats);
         renderRows(payload.data);
-        statusBar.textContent = `Mostrando ${payload.data.length} registros · Sincronizado: ${new Date(payload.updatedAt).toLocaleString()}`;
+
+        const sourceLabel = payload.sourceSheet?.name
+          ? `Archivo: ${payload.sourceSheet.name} (${payload.sourceSheet.tab || "hoja"})`
+          : "";
+
+        statusBar.textContent = `${sourceLabel ? sourceLabel + " · " : ""}Mostrando ${payload.data.length} registros · Sincronizado: ${new Date(payload.updatedAt).toLocaleString()}`;
       } catch (err) {
         statusBar.className = "status-bar error-msg";
         statusBar.textContent = `Error al cargar datos: ${err.message}`;
       }
     }
 
-    saveKeyBtn.addEventListener("click", () => {
-      const val = apiKeyInput.value.trim();
-      if (!val) {
+    saveConfigBtn.addEventListener("click", () => {
+      const keyVal = apiKeyInput.value.trim();
+      if (!keyVal) {
         apiKeyInput.focus();
         return;
       }
-      localStorage.setItem(STORAGE_KEY, val);
+      localStorage.setItem(STORAGE_KEY, keyVal);
+      saveSheetValue(sheetUrlInput.value);
       showApp();
     });
 
     apiKeyInput.addEventListener("keydown", (e) => {
-      if (e.key === "Enter") saveKeyBtn.click();
+      if (e.key === "Enter") saveConfigBtn.click();
     });
 
-    changeKeyBtn.addEventListener("click", () => {
-      showAuth(getSavedKey());
+    loadSheetBtn.addEventListener("click", () => {
+      saveSheetValue(activeSheetInput.value);
+      loadData();
     });
 
+    activeSheetInput.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") loadSheetBtn.click();
+    });
+
+    changeConfigBtn.addEventListener("click", showAuth);
     refreshBtn.addEventListener("click", loadData);
     applyFiltersBtn.addEventListener("click", loadData);
 
