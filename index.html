@@ -294,7 +294,7 @@
       pdfSummary.overall_roi = parseFloat(summaryMatch[2]);
     }
 
-    // Ancla infalible: Fecha y hora de cada partido (ej: "jue, 26 nov 2026 18:00" o "vie, 27 nov 2026 02:30")
+    // Ancla infalible: Fecha y hora de cada partido
     const dateRegex = /([a-záéíóú]{3,4},?\s+\d{1,2}\s+[a-záéíóú]{3,4}\s+\d{4}\s+\d{2}:\d{2})/gi;
     const dateAnchors = [];
     let dMatch;
@@ -310,8 +310,6 @@
       throw new Error('No se encontraron fechas de partidos válidas en el PDF.');
     }
 
-    // Separar el texto en bloques por cada fecha:
-    // Antes de la fecha [i] está su estrategia/mercado/cuota (al final del bloque anterior tras Winning/Losing)
     const slices = [];
     for (let i = 0; i < dateAnchors.length; i++) {
       const start = i === 0 ? 0 : dateAnchors[i - 1].endIndex;
@@ -330,7 +328,6 @@
     for (let i = 0; i < slices.length; i++) {
       const slice = slices[i];
 
-      // 1. El prefijo (Estrategia + Mercado + Cuota) de este partido está justo después del Winning/Losing del partido anterior
       let prefixChunk = slice.beforeDateRaw;
       if (i > 0) {
         const prevOutcome = prefixChunk.match(/.*\b(?:Winning|Losing)\b/i);
@@ -340,7 +337,6 @@
       }
       const marketInfo = extractStrategyMarketAndOdd(prefixChunk);
 
-      // 2. El cuerpo de este partido va desde después de su fecha hasta su propio Winning/Losing
       let bodyChunk = slice.afterDateRaw;
       const outcomeMatch = bodyChunk.match(/\b(Winning|Losing)\b/i);
       const status = outcomeMatch
@@ -351,23 +347,35 @@
         bodyChunk = bodyChunk.slice(0, outcomeMatch.index).trim();
       }
 
-      // 3. Limpiar fragmentos de URL partida para separar limpiamente Liga+Equipos vs Estadísticas+Marcadores
       const cleanedBody = cleanUrlFragments(bodyChunk);
-
-      // Extraer ID numérico de partido si quedó alguno (_19908655)
       const idMatch = bodyChunk.match(/_(\d{6,})/);
       const matchId = idMatch ? idMatch[1] : `${slice.date}_${i}`;
 
-      // Separar la parte de texto (Liga + Equipos) de la parte numérica (Estadísticas, HT, FT, 1X2, Pos)
-      const firstScoreOrStat = cleanedBody.search(/\b(?:\d+-\d+\s+\d+-\d+|\d+\.\d{2}\s+\d+\.\d{2}\s+\d+\.\d{2}|\d{1,3}\s+\d{1,3}\s+\d{1,3}\s+\d{1,3}\s+\d{1,3}\s+\d{1,3})\b/);
+      // Buscar el inicio de los datos numéricos (marcador HT/FT o secuencia de estadísticas antes del marcador)
+      const scoresPos = cleanedBody.search(/\b\d+-\d+\s+\d+-\d+\b/);
+      let splitIndex = scoresPos;
 
-      let leagueAndTeamsText = firstScoreOrStat !== -1
-        ? cleanedBody.slice(0, firstScoreOrStat).trim()
+      if (scoresPos !== -1) {
+        // Retroceder sobre cualquier par de estadísticas numéricas (ej: "2 1", "2 6 3 0", o las 12 estadísticas)
+        const beforeScores = cleanedBody.slice(0, scoresPos).trim();
+        const trailingStatsMatch = beforeScores.match(/((?:\s+\d{1,3}){2,16})$/);
+        if (trailingStatsMatch) {
+          splitIndex = beforeScores.length - trailingStatsMatch[0].length;
+        }
+      } else {
+        splitIndex = cleanedBody.search(/\b\d+\.\d{2}\s+\d+\.\d{2}\s+\d+\.\d{2}\b/);
+      }
+
+      let leagueAndTeamsText = splitIndex !== -1
+        ? cleanedBody.slice(0, splitIndex).trim()
         : cleanedBody;
 
-      let numericTailText = firstScoreOrStat !== -1
-        ? cleanedBody.slice(firstScoreOrStat).trim()
+      let numericTailText = splitIndex !== -1
+        ? cleanedBody.slice(splitIndex).trim()
         : '';
+
+      // Limpiar cualquier guion suelto al final del nombre del equipo (ej: "Khorramabad -")
+      leagueAndTeamsText = leagueAndTeamsText.replace(/\s*-\s*$/, '').trim();
 
       const entities = splitLeagueAndTeams(leagueAndTeamsText);
       const tailData = parseNumericTail(numericTailText);
@@ -392,20 +400,22 @@
   }
 
   /**
-   * Elimina fragmentos rotos de URLs de BetMines que quedan intercalados en el texto de la fila
+   * Une caracteres especiales partidos por PDF.js (ej: "Hu ế" -> "Huế", "Kasımpa ş a" -> "Kasımpaşa")
    */
+  function fixSplitDiacritics(str) {
+    return str
+      .replace(/([A-Za-zÀ-ÿĐđİıŞşĞğƏəƠơƯư])\s+([À-ÿĐđİıŞşĞğƏəƠơƯư])(?:\s+([A-Za-zÀ-ÿĐđİıŞşĞğƏəƠơƯư]))?/g, '$1$2$3')
+      .replace(/([A-Za-zÀ-ÿĐđİıŞşĞğƏəƠơƯư])\s+([À-ÿĐđİıŞşĞğƏəƠơƯư])\b/g, '$1$2');
+  }
+
   function cleanUrlFragments(str) {
     return str
-      // Quitar https://betmines. y com/matches/predictions-..._123456
       .replace(/https?:\/\/betmines\.?/gi, ' ')
       .replace(/\bbetmines\.com/gi, ' ')
       .replace(/\bcom\/matches\/[^\s]*/gi, ' ')
       .replace(/\bpredictions-[^\s]*/gi, ' ')
-      // Quitar fragmentos sueltos de slug que terminan en _12345678 (ej: "matagalpa_19908655", "azul_19905946")
       .replace(/\b[a-z0-9-]+_\d{5,}\b/gi, ' ')
-      // Quitar fragmentos sueltos de slug con guiones sin espacios alrededor (ej: "qazvin-kheybar-", "bulvarspor-tokat-bld-")
       .replace(/\b[a-z0-9]+(?:-[a-z0-9]+)+-?\b/g, (token) => {
-        // Conservar nombres reales que llevan mayúsculas o son marcadores (ej: "0-1", "1-1", "H&W", "Al-Ahli")
         if (/^\d+-\d+$/.test(token)) return token;
         if (/[A-ZÁÉÍÓÚÑ]/.test(token)) return token;
         return ' ';
@@ -454,90 +464,105 @@
   }
 
   /**
-   * Separa Liga, Equipo Local y Equipo Visitante a partir del texto limpio
+   * Separa primero la Liga (usando el catálogo de ligas) y después Local vs Visitante
    */
-  function splitLeagueAndTeams(text) {
-    const cleanText = text.replace(/\s+/g, ' ').trim();
+  function splitLeagueAndTeams(rawText) {
+    const cleanText = fixSplitDiacritics(rawText.replace(/\s+/g, ' ').trim());
 
-    // Detectar el separador entre Local y Visitante (" - ", " vs ", o guion pegado como "Diriangén-Matagalpa")
-    let separatorMatch = cleanText.match(/\s+-\s+|\s+vs\s+/i);
-    if (!separatorMatch) {
-      // Buscar guion entre letras (evitando palabras con guion interno conocidas como "U19-Kasımpaşa" -> separa bien)
-      separatorMatch = cleanText.match(/([A-Za-zÀ-ÿ0-9.'’()])-([A-Za-zÀ-ÿ0-9.'’()])/);
-      if (separatorMatch) {
-        const splitPos = separatorMatch.index + 1;
-        const leftPart = cleanText.slice(0, splitPos).trim();
-        const awayTeam = cleanText.slice(splitPos + 1).trim();
-        return extractLeagueFromLeft(leftPart, awayTeam);
-      }
-      return { league: '', homeTeam: cleanText || '-', awayTeam: '-', matchName: cleanText || '-' };
-    }
-
-    const leftPart = cleanText.slice(0, separatorMatch.index).trim();
-    const awayTeam = cleanText.slice(separatorMatch.index + separatorMatch[0].length).trim();
-    return extractLeagueFromLeft(leftPart, awayTeam);
-  }
-
-  function extractLeagueFromLeft(leftPart, awayTeam) {
-    // Palabras clave típicas del final de nombres de liga en BetMines
     const leagueEndKeywords = [
-      'Primera Division', 'Premier League', 'Liga MX', 'V-League 2', 'V-League',
-      'Liga A1', 'Super League', 'Süper Lig', 'First League', 'Birinci Dasta',
-      '1st Division', '2. HNL', '1. HNL', '3. HNL-South', 'Liga Leumit', 'Stars League',
-      'Ligi kuu Bara', 'CAF Confederations Cup', 'Persian Gulf Pro League', 'Pro League',
-      'PrimaVera 1', 'Primavera 2', 'Indian Super League', "Indian Women's League",
-      'Chance Národní Liga', 'Chance Liga', 'Superliga', 'Iraq Stars League',
-      'Crystalbet Erovnuli Liga', 'Super Liga', 'Liga Premier Serie A', 'Slovenian Cup',
-      'Premiere Division', 'FNL', '2. Liga', '1. Liga', 'Ekstraklasa', '1. SNL',
-      'Super Lig', '1. Lig', '3. Liga-Group 1', '3. Liga-Group 2', '3. Liga-Group 3',
-      '3. Liga-Group 4', '1. Division', 'National Soccer League', 'Premier Liga',
-      '2. Bundesliga', 'Bundesliga', 'Liga Portugal 2', 'Liga Portugal', '3. Liga',
-      'Regionalliga: Bayern', 'Regionalliga: Nordost', 'First Division',
       'Primera Division RFEF: Group 1', 'Primera Division RFEF: Group 2',
-      'Coupe de France', 'Botola Pro', 'Challenge League', 'NB I', 'Admiral Bundesliga',
-      'Reserve Pro League', 'Eredivisie', 'Eerste Divisie', 'Challenger Pro League',
-      'Professional Development League', 'Premier League Cup', 'Liga Pro', 'La Liga 2',
-      'La Liga', 'Serie C: Girone C', 'Scottish Cup', 'Serie A', 'Serie B', 'Ligue 1',
-      'Premiership', 'Championship', 'Enterprise National League',
-      'Non League Premier: Northern', 'Premier League', 'League Two', 'League One',
-      'Division 1', 'Primera B Nacional', 'Liga De Futbol Prof', 'Primera B',
-      'Liga BetPlay', 'National League', 'Major League Soccer', 'K League 2',
-      'K League 1', 'J1 League', 'J2-League', 'J3-League', 'Liga 1', 'A-League Men',
-      'Persha Liga', 'Liga 2', 'Pro Liga', '3. Liga CFL', 'Vysshaya Liga',
-      'Merkantil Bank Liga', '2. Lig: Beyaz', '2. Lig: Kirmizi', '3. Lig: Group 1',
-      '3. Lig: Group 2', 'Ligue 1', 'Thai League Two', 'PFL', 'Superettan Play-offs 2/3',
-      'Superettan', 'Second League', '2. Division'
+      'Non League Premier: Northern', 'Professional Development League',
+      'Superettan Play-offs 2/3', 'Crystalbet Erovnuli Liga',
+      'Enterprise National League', 'CAF Confederations Cup',
+      'Persian Gulf Pro League', 'National Soccer League',
+      'Premier League Cup', 'Regionalliga: Bayern', 'Regionalliga: Nordost',
+      'Chance Národní Liga', 'Liga Premier Serie A', 'Merkantil Bank Liga',
+      'Admiral Bundesliga', 'Challenger Pro League', 'Reserve Pro League',
+      'Indian Super League', "Indian Women's League", 'Primera B Nacional',
+      'Liga De Futbol Prof', 'Major League Soccer', 'Primera Division',
+      'Premier League', '3. Liga-Group 1', '3. Liga-Group 2',
+      '3. Liga-Group 3', '3. Liga-Group 4', '3. Liga: Group 1',
+      '3. Liga: Group 2', '2. Lig: Beyaz', '2. Lig: Kirmizi',
+      'Serie C: Girone C', '3. HNL-South', '3. Liga CFL',
+      'Liga Portugal 2', 'Liga Portugal', '2. Bundesliga',
+      'V-League 2', 'V-League', 'Liga MX', 'Liga A1',
+      'Super League', 'Süper Lig', 'First League', 'Birinci Dasta',
+      '1st Division', '2. HNL', '1. HNL', 'Liga Leumit', 'Stars League',
+      'Ligi kuu Bara', 'Pro League', 'PrimaVera 1', 'Primavera 2',
+      'Chance Liga', 'Superliga', 'Iraq Stars League', 'Super Liga',
+      'Slovenian Cup', 'Premiere Division', 'FNL', '2. Liga', '1. Liga',
+      'Ekstraklasa', '1. SNL', 'Super Lig', '1. Lig', '1. Division',
+      'Premier Liga', 'Bundesliga', '3. Liga', 'First Division',
+      'Coupe de France', 'Botola Pro', 'Challenge League', 'NB I',
+      'Eredivisie', 'Eerste Divisie', 'Liga Pro', 'La Liga 2',
+      'La Liga', 'Scottish Cup', 'Serie A', 'Serie B', 'Ligue 1',
+      'Premiership', 'Championship', 'League Two', 'League One',
+      'Division 1', 'Primera B', 'Liga BetPlay', 'National League',
+      'K League 2', 'K League 1', 'J1 League', 'J2-League', 'J3-League',
+      'Liga 1', 'A-League Men', 'Persha Liga', 'Liga 2', 'Pro Liga',
+      'Vysshaya Liga', 'Thai League Two', 'PFL', 'Superettan',
+      'Second League', '2. Division', "Ligat ha'Al"
     ];
 
-    // Ordenar de mayor a menor longitud para coincidir primero con el nombre de liga más específico
     const sortedKeywords = [...leagueEndKeywords].sort((a, b) => b.length - a.length);
 
+    let league = '';
+    let teamsPart = cleanText;
+
     for (const kw of sortedKeywords) {
-      const idx = leftPart.toLowerCase().indexOf(kw.toLowerCase());
+      const idx = cleanText.toLowerCase().indexOf(kw.toLowerCase());
       if (idx !== -1) {
         const endOfLeague = idx + kw.length;
-        const league = leftPart.slice(0, endOfLeague).trim();
-        const homeTeam = leftPart.slice(endOfLeague).trim();
-        if (homeTeam) {
-          return {
-            league,
-            homeTeam,
-            awayTeam,
-            matchName: `${homeTeam} vs ${awayTeam}`
-          };
+        const candidateLeague = cleanText.slice(0, endOfLeague).trim();
+        const candidateTeams = cleanText.slice(endOfLeague).trim();
+        if (candidateTeams.length >= 3) {
+          league = candidateLeague;
+          teamsPart = candidateTeams;
+          break;
         }
       }
     }
 
-    // Respaldo si es una liga nueva: asumir las últimas 2 palabras como equipo local
-    const words = leftPart.split(/\s+/);
-    if (words.length >= 3) {
-      const homeTeam = words.slice(-2).join(' ');
-      const league = words.slice(0, -2).join(' ');
-      return { league, homeTeam, awayTeam, matchName: `${homeTeam} vs ${awayTeam}` };
+    // Separar Local vs Visitante exclusivamente dentro de teamsPart
+    const teams = splitHomeAndAway(teamsPart);
+
+    return {
+      league,
+      homeTeam: teams.homeTeam,
+      awayTeam: teams.awayTeam,
+      matchName: `${teams.homeTeam} vs ${teams.awayTeam}`
+    };
+  }
+
+  function splitHomeAndAway(teamsPart) {
+    const clean = teamsPart.trim();
+
+    // 1. Separador explícito con espacios (" - " o " vs ")
+    const spacedSep = clean.match(/\s+-\s+|\s+vs\s+/i);
+    if (spacedSep) {
+      return {
+        homeTeam: clean.slice(0, spacedSep.index).trim(),
+        awayTeam: clean.slice(spacedSep.index + spacedSep[0].length).trim()
+      };
     }
 
-    return { league: '', homeTeam: leftPart, awayTeam, matchName: `${leftPart} vs ${awayTeam}` };
+    // 2. Guion pegado entre dos palabras (evitando prefijos como "Al-", "PVF-", "Saint-", "Le-", "U19-", "U20-", "U21-", "U23-")
+    const hyphenMatches = [...clean.matchAll(/([A-Za-zÀ-ÿ0-9.'’()])-([A-Za-zÀ-ÿ0-9.'’()])/g)];
+    for (const m of hyphenMatches) {
+      const splitPos = m.index + 1;
+      const before = clean.slice(0, splitPos).trim();
+      const after = clean.slice(splitPos + 1).trim();
+
+      // Ignorar guiones internos típicos de nombres de clubes
+      if (/(?:^|\s)(?:Al|El|La|Le|Les|Saint|St|PVF|U19|U20|U21|U23|Sub|B|II|1912|1848|1929|1924|1919|1947|1928|1995)$/i.test(before)) {
+        continue;
+      }
+      if (before.length >= 2 && after.length >= 2) {
+        return { homeTeam: before, awayTeam: after };
+      }
+    }
+
+    return { homeTeam: clean || '-', awayTeam: '-' };
   }
 
   function parseNumericTail(block) {
@@ -545,12 +570,10 @@
       return { ht_score: null, ft_score: null, odds_1x2: null, positions: null, stats: null };
     }
 
-    // Marcadores HT y FT (ej: "3-0 4-0" o "0-1 2-1")
     const scoresMatch = block.match(/\b(\d+-\d+)\s+(\d+-\d+)\b/);
     let ht_score = scoresMatch ? scoresMatch[1] : null;
     let ft_score = scoresMatch ? scoresMatch[2] : null;
 
-    // Cuotas 1X2 (tres decimales consecutivos X.XX X.XX X.XX)
     let odds_1x2 = null;
     const oddsMatch = block.match(/\b(\d+\.\d{2})\s+(\d+\.\d{2})\s+(\d+\.\d{2})\b/);
     if (oddsMatch) {
@@ -561,7 +584,6 @@
       };
     }
 
-    // Posiciones en tabla (dos enteros tras las cuotas 1X2)
     let positions = null;
     if (oddsMatch) {
       const afterOdds = block.slice(oddsMatch.index + oddsMatch[0].length).trim();
@@ -574,7 +596,6 @@
       }
     }
 
-    // Estadísticas previas a los marcadores
     let stats = null;
     if (scoresMatch) {
       const beforeScores = block.slice(0, scoresMatch.index).trim();
