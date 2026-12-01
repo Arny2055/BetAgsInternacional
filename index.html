@@ -115,8 +115,8 @@
     </div>
     <div class="toolbar-right">
       <label class="filter-toggle">
-        <input type="checkbox" id="onlyWithHistory" onchange="applyFilterAndRender()" />
-        Solo partidos con historial en PDF
+        <input type="checkbox" id="onlyWithHistory" checked onchange="applyFilterAndRender()" />
+        Solo cuando ambos tienen historial en PDF
       </label>
       <button onclick="window.location.href='proximos.html'">+ Cargar Nuevos Partidos</button>
     </div>
@@ -210,10 +210,13 @@
     };
   }
 
-  function hasPdfHistory(m) {
+  /**
+   * Requiere historial en PDF tanto para el equipo Local (en casa) como para el Visitante (fuera)
+   */
+  function hasBothTeamsHistory(m) {
     const hg = (m.homeStats?.recentMatches?.length || 0) > 0 || (m.homeStats?.games || 0) > 0;
     const ag = (m.awayStats?.recentMatches?.length || 0) > 0 || (m.awayStats?.games || 0) > 0;
-    return hg || ag;
+    return hg && ag;
   }
 
   window.addEventListener('DOMContentLoaded', () => {
@@ -233,8 +236,8 @@
   });
 
   function applyFilterAndRender() {
-    const onlyHist = document.getElementById('onlyWithHistory').checked;
-    visibleMatches = onlyHist ? loadedMatches.filter(hasPdfHistory) : loadedMatches;
+    const onlyBothHist = document.getElementById('onlyWithHistory').checked;
+    visibleMatches = onlyBothHist ? loadedMatches.filter(hasBothTeamsHistory) : loadedMatches;
     selectedIndex = null;
     document.getElementById('auditPanel').classList.remove('visible');
     renderPoissonTable(visibleMatches);
@@ -297,7 +300,7 @@
   function renderPoissonTable(matches) {
     const tbody = document.getElementById('poissonBody');
     if (!matches || matches.length === 0) {
-      tbody.innerHTML = '<tr><td colspan="10" class="empty-state">No hay partidos que cumplan con el filtro actual.</td></tr>';
+      tbody.innerHTML = '<tr><td colspan="10" class="empty-state">No hay partidos donde ambos equipos tengan historial en el PDF.</td></tr>';
       return;
     }
 
