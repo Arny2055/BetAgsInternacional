@@ -1,184 +1,551 @@
-// ==========================================
-// CONFIGURACIÓN DE LA API
-// ==========================================
-const SHEET_NAME = "aPrueba";
-// Cambia esta clave por una contraseña tuya (o déjala en "" si no quieres clave)
-const API_KEY = "MI_CLAVE_SECRETA_2026"; 
-
-/**
- * PETICIONES GET (Leer datos, filtrar y obtener estadísticas)
- * Ejemplos de uso en URL:
- *   ?key=MI_CLAVE_SECRETA_2026
- *   ?key=MI_CLAVE_SECRETA_2026&league=Liga MX&minOdd=1.80
- *   ?key=MI_CLAVE_SECRETA_2026&result=Winning&limit=50
- */
-function doGet(e) {
-  try {
-    const params = e ? e.parameter : {};
-    
-    // Validar clave de acceso si está configurada
-    if (API_KEY && params.key !== API_KEY) {
-      return sendJson({ status: "error", code: 401, message: "Acceso denegado: API Key inválida." });
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Analytics API — Base de Datos</title>
+  <style>
+    :root {
+      --bg: #0b0f17;
+      --surface: #121826;
+      --surface-2: #182133;
+      --border: #243049;
+      --text: #e6edf7;
+      --muted: #8b9bb4;
+      --accent: #3b82f6;
+      --accent-hover: #2563eb;
+      --win: #10b981;
+      --loss: #ef4444;
+      --radius: 10px;
     }
 
-    const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(SHEET_NAME);
-    if (!sheet) {
-      return sendJson({ status: "error", code: 404, message: `No existe la pestaña '${SHEET_NAME}'.` });
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
     }
 
-    const rawData = sheet.getDataRange().getValues();
-    if (rawData.length < 2) {
-      return sendJson({ status: "success", stats: emptyStats(), data: [] });
+    body {
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.45;
+      padding: 20px;
     }
 
-    // Limpiar encabezados (elimina espacios al inicio/final)
-    const headers = rawData[0].map(h => h.toString().trim());
+    .container {
+      max-width: 1200px;
+      margin: 0 auto;
+    }
 
-    // Convertir filas a objetos JSON
-    let records = [];
-    for (let i = 1; i < rawData.length; i++) {
-      const row = rawData[i];
-      // Ignorar filas sin nombre de partido (Columna F = índice 5)
-      if (!row[5] || row[5].toString().trim() === "") continue;
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 20px;
+    }
 
-      let obj = { rowNumber: i + 1 };
-      headers.forEach((key, colIdx) => {
-        if (!key || key === "Success Rate" || key === "Overall ROI") return;
-        let val = row[colIdx];
-        if (val instanceof Date) {
-          val = val.toISOString();
-        } else if (typeof val === "string") {
-          val = val.trim();
+    h1 {
+      font-size: 1.35rem;
+      font-weight: 600;
+    }
+
+    .header-actions {
+      display: flex;
+      gap: 8px;
+    }
+
+    button {
+      background: var(--surface-2);
+      color: var(--text);
+      border: 1px solid var(--border);
+      padding: 8px 14px;
+      border-radius: 8px;
+      font-size: 0.875rem;
+      cursor: pointer;
+      transition: background 0.15s ease, border-color 0.15s ease;
+    }
+
+    button:hover {
+      background: #202b42;
+    }
+
+    button.primary {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #fff;
+      font-weight: 500;
+    }
+
+    button.primary:hover {
+      background: var(--accent-hover);
+    }
+
+    /* Modal / Tarjeta de API Key */
+    .auth-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 24px;
+      max-width: 440px;
+      margin: 40px auto;
+    }
+
+    .auth-card h2 {
+      font-size: 1.1rem;
+      margin-bottom: 8px;
+    }
+
+    .auth-card p {
+      color: var(--muted);
+      font-size: 0.875rem;
+      margin-bottom: 16px;
+    }
+
+    .field {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .field label {
+      font-size: 0.78rem;
+      color: var(--muted);
+      font-weight: 500;
+    }
+
+    input, select {
+      background: var(--surface-2);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 8px 10px;
+      font-size: 0.9rem;
+      outline: none;
+    }
+
+    input:focus, select:focus {
+      border-color: var(--accent);
+    }
+
+    /* Estadísticas */
+    .stats-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+      gap: 12px;
+      margin-bottom: 16px;
+    }
+
+    .stat-box {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 14px 16px;
+    }
+
+    .stat-label {
+      font-size: 0.75rem;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+
+    .stat-value {
+      font-size: 1.45rem;
+      font-weight: 700;
+      margin-top: 4px;
+    }
+
+    .pos { color: var(--win); }
+    .neg { color: var(--loss); }
+
+    /* Filtros */
+    .filters {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 14px;
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)) auto;
+      gap: 12px;
+      align-items: end;
+      margin-bottom: 16px;
+    }
+
+    .filter-buttons {
+      display: flex;
+      gap: 8px;
+    }
+
+    .status-bar {
+      font-size: 0.85rem;
+      color: var(--muted);
+      margin-bottom: 12px;
+      min-height: 20px;
+    }
+
+    .error-msg {
+      color: var(--loss);
+    }
+
+    /* Tabla */
+    .table-wrap {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      overflow-x: auto;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.86rem;
+    }
+
+    th, td {
+      padding: 10px 12px;
+      text-align: left;
+      border-bottom: 1px solid var(--border);
+      white-space: nowrap;
+    }
+
+    th {
+      background: var(--surface-2);
+      color: var(--muted);
+      font-size: 0.76rem;
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
+    }
+
+    tr:last-child td {
+      border-bottom: none;
+    }
+
+    tr:hover td {
+      background: rgba(59, 130, 246, 0.06);
+    }
+
+    .badge {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 0.75rem;
+      font-weight: 600;
+    }
+
+    .badge-win {
+      background: rgba(16, 185, 129, 0.15);
+      color: var(--win);
+    }
+
+    .badge-loss {
+      background: rgba(239, 68, 68, 0.15);
+      color: var(--loss);
+    }
+
+    a {
+      color: #60a5fa;
+      text-decoration: none;
+    }
+
+    a:hover {
+      text-decoration: underline;
+    }
+
+    .hidden {
+      display: none !important;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <!-- Pantalla inicial para pedir la API Key una sola vez -->
+    <div id="authSection" class="auth-card hidden">
+      <h2>Configurar acceso a la API</h2>
+      <p>Ingresa tu API Key una sola vez. Quedará guardada localmente en este navegador.</p>
+      <div class="field" style="margin-bottom: 14px;">
+        <label for="apiKeyInput">API Key</label>
+        <input type="password" id="apiKeyInput" placeholder="Ej. MI_CLAVE_SECRETA_2026" autocomplete="off" />
+      </div>
+      <button id="saveKeyBtn" class="primary" style="width: 100%;">Guardar y conectar</button>
+    </div>
+
+    <!-- Aplicación principal -->
+    <div id="appSection" class="hidden">
+      <header>
+        <h1>Panel de Análisis — Base de Datos</h1>
+        <div class="header-actions">
+          <button id="refreshBtn">Actualizar</button>
+          <button id="changeKeyBtn">Cambiar clave</button>
+        </div>
+      </header>
+
+      <!-- Tarjetas de estadísticas -->
+      <section class="stats-grid" id="statsGrid">
+        <div class="stat-box">
+          <div class="stat-label">Partidos (Filtro)</div>
+          <div class="stat-value" id="statTotal">—</div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-label">Win Rate</div>
+          <div class="stat-value" id="statWinRate">—</div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-label">Yield</div>
+          <div class="stat-value" id="statYield">—</div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-label">Unidades Netas</div>
+          <div class="stat-value" id="statNetUnits">—</div>
+        </div>
+      </section>
+
+      <!-- Filtros -->
+      <section class="filters">
+        <div class="field">
+          <label for="filterLeague">Liga</label>
+          <input type="text" id="filterLeague" placeholder="Ej. Liga MX, Premier..." />
+        </div>
+        <div class="field">
+          <label for="filterResult">Resultado</label>
+          <select id="filterResult">
+            <option value="">Todos</option>
+            <option value="Winning">Winning</option>
+            <option value="Losing">Losing</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="filterMinOdd">Cuota mín.</label>
+          <input type="number" id="filterMinOdd" step="0.01" placeholder="1.50" />
+        </div>
+        <div class="field">
+          <label for="filterMaxOdd">Cuota máx.</label>
+          <input type="number" id="filterMaxOdd" step="0.01" placeholder="3.00" />
+        </div>
+        <div class="filter-buttons">
+          <button id="applyFiltersBtn" class="primary">Filtrar</button>
+          <button id="clearFiltersBtn">Limpiar</button>
+        </div>
+      </section>
+
+      <div id="statusBar" class="status-bar"></div>
+
+      <!-- Tabla de registros -->
+      <section class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Fecha</th>
+              <th>Liga</th>
+              <th>Partido</th>
+              <th>Mercado</th>
+              <th>Cuota</th>
+              <th>FT</th>
+              <th>Resultado</th>
+            </tr>
+          </thead>
+          <tbody id="tableBody">
+            <tr><td colspan="7">Sin datos cargados.</td></tr>
+          </tbody>
+        </table>
+      </section>
+    </div>
+  </div>
+
+  <script>
+    // Reemplaza esta URL por la URL de implementación (/exec) de tu Google Apps Script
+    const API_URL = "PEGA_AQUI_TU_URL_DE_APPS_SCRIPT";
+    const STORAGE_KEY = "bet_api_key_v1";
+
+    const authSection = document.getElementById("authSection");
+    const appSection = document.getElementById("appSection");
+    const apiKeyInput = document.getElementById("apiKeyInput");
+    const saveKeyBtn = document.getElementById("saveKeyBtn");
+    const changeKeyBtn = document.getElementById("changeKeyBtn");
+    const refreshBtn = document.getElementById("refreshBtn");
+    const applyFiltersBtn = document.getElementById("applyFiltersBtn");
+    const clearFiltersBtn = document.getElementById("clearFiltersBtn");
+    const statusBar = document.getElementById("statusBar");
+    const tableBody = document.getElementById("tableBody");
+
+    function getSavedKey() {
+      return localStorage.getItem(STORAGE_KEY) || "";
+    }
+
+    function showAuth(prefill = "") {
+      appSection.classList.add("hidden");
+      authSection.classList.remove("hidden");
+      apiKeyInput.value = prefill;
+      apiKeyInput.focus();
+    }
+
+    function showApp() {
+      authSection.classList.add("hidden");
+      appSection.classList.remove("hidden");
+      loadData();
+    }
+
+    function getFilters() {
+      return {
+        league: document.getElementById("filterLeague").value.trim(),
+        result: document.getElementById("filterResult").value.trim(),
+        minOdd: document.getElementById("filterMinOdd").value.trim(),
+        maxOdd: document.getElementById("filterMaxOdd").value.trim()
+      };
+    }
+
+    function renderStats(stats = {}) {
+      const totalEl = document.getElementById("statTotal");
+      const winRateEl = document.getElementById("statWinRate");
+      const yieldEl = document.getElementById("statYield");
+      const netUnitsEl = document.getElementById("statNetUnits");
+
+      const total = stats.totalRows ?? 0;
+      const winRate = stats.winRate ?? 0;
+      const yld = stats.yield ?? 0;
+      const net = stats.netUnits ?? 0;
+
+      totalEl.textContent = total.toLocaleString();
+      winRateEl.textContent = `${winRate}%`;
+      yieldEl.textContent = `${yld > 0 ? "+" : ""}${yld}%`;
+      netUnitsEl.textContent = `${net > 0 ? "+" : ""}${net}`;
+
+      yieldEl.className = "stat-value " + (yld > 0 ? "pos" : yld < 0 ? "neg" : "");
+      netUnitsEl.className = "stat-value " + (net > 0 ? "pos" : net < 0 ? "neg" : "");
+    }
+
+    function escapeHtml(value) {
+      if (value === null || value === undefined) return "";
+      return String(value)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    function renderRows(rows = []) {
+      if (!rows.length) {
+        tableBody.innerHTML = `<tr><td colspan="7">No hay registros que coincidan con el filtro.</td></tr>`;
+        return;
+      }
+
+      tableBody.innerHTML = rows.map(row => {
+        const resText = (row["Result"] || "").toString();
+        const lowerRes = resText.toLowerCase();
+        let badgeHtml = escapeHtml(resText || "—");
+
+        if (lowerRes === "winning") {
+          badgeHtml = `<span class="badge badge-win">Winning</span>`;
+        } else if (lowerRes === "losing") {
+          badgeHtml = `<span class="badge badge-loss">Losing</span>`;
         }
-        obj[key] = val === "" ? null : val;
-      });
-      records.push(obj);
+
+        const matchName = escapeHtml(row["Match"] || "—");
+        const matchUrl = row["Match URL"];
+        const matchCell = matchUrl
+          ? `<a href="${escapeHtml(matchUrl)}" target="_blank" rel="noopener noreferrer">${matchName}</a>`
+          : matchName;
+
+        const oddVal = typeof row["Odd"] === "number" ? row["Odd"].toFixed(2) : escapeHtml(row["Odd"] || "—");
+
+        return `
+          <tr>
+            <td>${escapeHtml(row["Date"] || "—")}</td>
+            <td>${escapeHtml(row["League"] || "—")}</td>
+            <td>${matchCell}</td>
+            <td>${escapeHtml(row["Desired Outcome"] || "—")}</td>
+            <td>${oddVal}</td>
+            <td>${escapeHtml(row["Result FT"] || "—")}</td>
+            <td>${badgeHtml}</td>
+          </tr>
+        `;
+      }).join("");
     }
 
-    // --- FILTROS DINÁMICOS ---
-    if (params.league) {
-      const q = params.league.toLowerCase();
-      records = records.filter(r => r["League"] && r["League"].toLowerCase().includes(q));
-    }
-    if (params.outcome) {
-      const q = params.outcome.toLowerCase();
-      records = records.filter(r => r["Desired Outcome"] && r["Desired Outcome"].toLowerCase().includes(q));
-    }
-    if (params.result) {
-      const q = params.result.toLowerCase();
-      records = records.filter(r => r["Result"] && r["Result"].toLowerCase() === q);
-    }
-    if (params.minOdd) {
-      const min = parseFloat(params.minOdd);
-      if (!isNaN(min)) records = records.filter(r => typeof r["Odd"] === "number" && r["Odd"] >= min);
-    }
-    if (params.maxOdd) {
-      const max = parseFloat(params.maxOdd);
-      if (!isNaN(max)) records = records.filter(r => typeof r["Odd"] === "number" && r["Odd"] <= max);
-    }
+    async function loadData() {
+      const apiKey = getSavedKey();
+      if (!apiKey) {
+        showAuth();
+        return;
+      }
 
-    // --- CÁLCULO DE RENDIMIENTO SOBRE EL FILTRO ACTUAL ---
-    const stats = calculateStats(records);
+      if (!API_URL || API_URL.includes("PEGA_AQUI_TU_URL")) {
+        statusBar.innerHTML = `<span class="error-msg">Configura primero la constante API_URL dentro de index.html.</span>`;
+        return;
+      }
 
-    // Límite opcional de registros devueltos (?limit=100)
-    if (params.limit) {
-      const lim = parseInt(params.limit, 10);
-      if (!isNaN(lim) && lim > 0) records = records.slice(0, lim);
-    }
+      statusBar.className = "status-bar";
+      statusBar.textContent = "Consultando API...";
 
-    return sendJson({
-      status: "success",
-      updatedAt: new Date().toISOString(),
-      stats: stats,
-      data: records
-    });
+      const url = new URL(API_URL);
+      url.searchParams.set("key", apiKey);
 
-  } catch (err) {
-    return sendJson({ status: "error", code: 500, message: err.toString() });
-  }
-}
-
-/**
- * PETICIONES POST (Agregar nuevas filas desde tu app en GitHub)
- * Enviar JSON en el body con: { "key": "MI_CLAVE_SECRETA_2026", "action": "add", "record": { ... } }
- */
-function doPost(e) {
-  try {
-    const body = JSON.parse(e.postData.contents);
-
-    if (API_KEY && body.key !== API_KEY) {
-      return sendJson({ status: "error", code: 401, message: "Acceso denegado: API Key inválida." });
-    }
-
-    const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(SHEET_NAME);
-    if (!sheet) {
-      return sendJson({ status: "error", code: 404, message: `No existe la pestaña '${SHEET_NAME}'.` });
-    }
-
-    const headers = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0].map(h => h.toString().trim());
-
-    if (body.action === "add" && body.record) {
-      // Construir la nueva fila respetando exactamente el orden de las 33 columnas
-      const newRow = headers.map(header => {
-        if (header === "Success Rate" || header === "Overall ROI") return "";
-        return body.record[header] !== undefined ? body.record[header] : "";
+      const filters = getFilters();
+      Object.entries(filters).forEach(([k, v]) => {
+        if (v !== "") url.searchParams.set(k, v);
       });
 
-      sheet.appendRow(newRow);
-      return sendJson({
-        status: "success",
-        message: "Partido agregado correctamente.",
-        newRowNumber: sheet.getLastRow()
-      });
-    }
+      try {
+        const resp = await fetch(url.toString(), { method: "GET", redirect: "follow" });
+        if (!resp.ok) throw new Error(`Error HTTP ${resp.status}`);
 
-    return sendJson({ status: "error", code: 400, message: "Acción no válida o faltan datos en 'record'." });
+        const payload = await resp.json();
 
-  } catch (err) {
-    return sendJson({ status: "error", code: 500, message: err.toString() });
-  }
-}
+        if (payload.status !== "success") {
+          if (payload.code === 401) {
+            localStorage.removeItem(STORAGE_KEY);
+            showAuth();
+            return;
+          }
+          throw new Error(payload.message || "Respuesta no válida de la API.");
+        }
 
-// ==========================================
-// FUNCIONES AUXILIARES
-// ==========================================
-function calculateStats(records) {
-  let settled = 0;
-  let wins = 0;
-  let netUnits = 0;
-
-  records.forEach(r => {
-    const odd = parseFloat(r["Odd"]);
-    const status = (r["Result"] || "").toLowerCase();
-
-    if (!isNaN(odd) && odd > 1 && (status === "winning" || status === "losing")) {
-      settled++;
-      if (status === "winning") {
-        wins++;
-        netUnits += (odd - 1);
-      } else {
-        netUnits -= 1;
+        renderStats(payload.stats);
+        renderRows(payload.data);
+        statusBar.textContent = `Mostrando ${payload.data.length} registros · Sincronizado: ${new Date(payload.updatedAt).toLocaleString()}`;
+      } catch (err) {
+        statusBar.className = "status-bar error-msg";
+        statusBar.textContent = `Error al cargar datos: ${err.message}`;
       }
     }
-  });
 
-  return {
-    totalRows: records.length,
-    settledBets: settled,
-    wins: wins,
-    losses: settled - wins,
-    winRate: settled > 0 ? Number(((wins / settled) * 100).toFixed(2)) : 0,
-    yield: settled > 0 ? Number(((netUnits / settled) * 100).toFixed(2)) : 0,
-    netUnits: Number(netUnits.toFixed(2))
-  };
-}
+    saveKeyBtn.addEventListener("click", () => {
+      const val = apiKeyInput.value.trim();
+      if (!val) {
+        apiKeyInput.focus();
+        return;
+      }
+      localStorage.setItem(STORAGE_KEY, val);
+      showApp();
+    });
 
-function emptyStats() {
-  return { totalRows: 0, settledBets: 0, wins: 0, losses: 0, winRate: 0, yield: 0, netUnits: 0 };
-}
+    apiKeyInput.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") saveKeyBtn.click();
+    });
 
-function sendJson(payload) {
-  return ContentService
-    .createTextOutput(JSON.stringify(payload))
-    .setMimeType(ContentService.MimeType.JSON);
-}
+    changeKeyBtn.addEventListener("click", () => {
+      showAuth(getSavedKey());
+    });
+
+    refreshBtn.addEventListener("click", loadData);
+    applyFiltersBtn.addEventListener("click", loadData);
+
+    clearFiltersBtn.addEventListener("click", () => {
+      document.getElementById("filterLeague").value = "";
+      document.getElementById("filterResult").value = "";
+      document.getElementById("filterMinOdd").value = "";
+      document.getElementById("filterMaxOdd").value = "";
+      loadData();
+    });
+
+    // Inicio automático
+    if (getSavedKey()) {
+      showApp();
+    } else {
+      showAuth();
+    }
+  </script>
+</body>
+</html>
