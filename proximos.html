@@ -99,16 +99,33 @@
     'leicester': 'leicester city',
     'ipswich': 'ipswich town',
     'atletico': 'atletico madrid',
-    'athletic club': 'athletic bilbao'
+    'athletic club': 'athletic bilbao',
+    'internacional': 'sc internacional',
+    'inter rs': 'sc internacional',
+    'cruzeiro': 'cruzeiro ec',
+    'atletico mineiro': 'atletico mg',
+    'athletico pr': 'athletico paranaense',
+    'sao paulo': 'sao paulo fc',
+    'botafogo': 'botafogo fr',
+    'vitoria': 'ec vitoria',
+    'vasco da gama': 'cr vasco da gama',
+    'bragantino': 'red bull bragantino',
+    'fluminense': 'fluminense fc',
+    'gremio': 'gremio fbpa',
+    'palmeiras': 'se palmeiras',
+    'corinthians': 'sc corinthians paulista',
+    'santos': 'santos fc',
+    'flamengo': 'cr flamengo'
   };
+
+  const STOP_WORDS = new Set([
+    'fc', 'cf', 'sc', 'ec', 'cr', 'se', 'cd', 'sd', 'ud', 'ac', 'as', 'fk', 'sk',
+    'inter', 'united', 'utd', 'city', 'real', 'club', 'deportivo', 'atletico', 'sporting'
+  ]);
 
   let historyMatches = [];
   let validScoredHistory = [];
 
-  /**
-   * Convierte cualquier fecha de BetMines ("dom, 01 dic 2024 14:00", "2026-11-28", etc.)
-   * a timestamp numérico real para ordenar de más reciente (2026) a más antiguo.
-   */
   function parseMatchTimestamp(m) {
     if (Number.isFinite(Number(m.timestamp)) && Number(m.timestamp) > 100000000000) {
       return Number(m.timestamp);
@@ -204,16 +221,37 @@
     return TEAM_ALIASES[clean] || clean;
   }
 
+  function coreTokens(name) {
+    return normalizeTeamName(name)
+      .split(' ')
+      .filter(tok => tok.length >= 3 && !STOP_WORDS.has(tok));
+  }
+
+  /**
+   * Coincidencia estricta: evita que nombres cortos como "Inter" se mezclen con "Internazionale",
+   * "Nacional" con "Internacional", etc.
+   */
   function isSameTeam(dbTeam, targetTeam) {
     const a = normalizeTeamName(dbTeam || '');
     const b = normalizeTeamName(targetTeam || '');
     if (!a || !b) return false;
-    return a === b || a.includes(b) || b.includes(a);
+    if (a === b) return true;
+
+    const tokA = coreTokens(a);
+    const tokB = coreTokens(b);
+    if (tokA.length === 0 || tokB.length === 0) return false;
+
+    const strA = tokA.join(' ');
+    const strB = tokB.join(' ');
+    if (strA === strB) return true;
+
+    // Solo permitir subcadena si el nombre más corto tiene al menos 6 caracteres y coincide como palabra completa
+    if (strA.length >= 6 && new RegExp(`\\b${strA}\\b`).test(strB)) return true;
+    if (strB.length >= 6 && new RegExp(`\\b${strB}\\b`).test(strA)) return true;
+
+    return false;
   }
 
-  /**
-   * Toma los 10 partidos MÁS RECIENTES (ordenados del año/fecha más cercana a 2026 hacia atrás)
-   */
   function getLast10SplitStats(teamName, isHome, fallbackGF, fallbackGA) {
     const valid = validScoredHistory
       .filter(m => isHome ? isSameTeam(m.home_team, teamName) : isSameTeam(m.away_team, teamName))
