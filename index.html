@@ -252,7 +252,7 @@
   }
 
   /**
-   * MOTOR RESILIENTE: Extrae filas usando las URLs de partidos como anclas principales
+   * MOTOR RESILIENTE: Extrae filas usando URLs/slugs como anclas principales y Winning/Losing como respaldo
    */
   async function parseBetminesPdfToApi(pdfFile) {
     const arrayBuffer = await pdfFile.arrayBuffer();
@@ -284,15 +284,14 @@
       }
     }
 
-    // Normalizar URLs partidas por saltos de línea o espacios antes/después de puntos o guiones
     let text = lines.join(' ')
       .replace(/https?:\s*\/\/\s*betmines\s*\.\s*com/gi, 'https://betmines.com')
+      .replace(/\bbetmines\s*\.\s*com/gi, 'betmines.com')
       .replace(/\/matches\s*\//gi, '/matches/')
       .replace(/predictions\s*-\s*/gi, 'predictions-')
       .replace(/([a-z0-9])\s+-\s+([a-z0-9])/gi, '$1-$2')
       .replace(/\s+_\s*(\d+)/g, '_$1');
 
-    // Extraer resumen global si aparece en el texto (ej: "45.66 % -6.87 %")
     let pdfSummary = { success_rate: null, overall_roi: null };
     const summaryMatch = text.match(/(\d+\.\d{1,2})\s*%\s+(-?\d+\.\d{1,2})\s*%/);
     if (summaryMatch) {
@@ -300,43 +299,83 @@
       pdfSummary.overall_roi = parseFloat(summaryMatch[2]);
     }
 
-    // Buscar todas las ocurrencias de URLs de partidos como ancla de cada registro
-    const urlRegex = /https:\/\/betmines\.com\/matches\/[^\s]+?_\d+/gi;
-    const urlMatches = [];
-    let uMatch;
-    while ((uMatch = urlRegex.exec(text)) !== null) {
-      urlMatches.push({
-        url: uMatch[0],
-        index: uMatch.index,
-        endIndex: uMatch.index + uMatch[0].length
+    // Buscar URLs completas, URLs sin https:// o identificadores de partido al final de slug (_12345678)
+    const anchorRegex = /(?:https?:\/\/)?betmines\.com\/matches\/[^\s]+?_\d+|predictions-[a-z0-9-]+?_\d{6,}/gi;
+    const anchors = [];
+    let aMatch;
+    while ((aMatch = anchorRegex.exec(text)) !== null) {
+      let cleanUrl = aMatch[0].replace(/\s+/g, '');
+      if (!/^https?:\/\//i.test(cleanUrl)) {
+        cleanUrl = cleanUrl.startsWith('betmines.com')
+          ? `https://${cleanUrl}`
+          : `https://betmines.com/matches/${cleanUrl}`;
+      }
+      anchors.push({
+        url: cleanUrl,
+        index: aMatch.index,
+        endIndex: aMatch.index + aMatch[0].length
       });
     }
 
-    if (urlMatches.length === 0) {
-      throw new Error('No se encontraron enlaces de partidos de BetMines en el PDF.');
+    // Respaldo: si el PDF no imprime URL ni slug, segmentar por cada ocurrencia de Winning/Losing
+    if (anchors.length === 0) {
+      const outcomeRegex = /\b(Winning|Losing)\b/gi;
+      const outcomes = [];
+      let oMatch;
+      while ((oMatch = outcomeRegex.exec(text)) !== null) {
+        outcomes.push({
+          status: oMatch[1].toLowerCase() === 'winning' ? 'Winning' : 'Losing',
+          index: oMatch.index,
+          endIndex: oMatch.index + oMatch[0].length
+        });
+      }
+
+      if (outcomes.length === 0) {
+        throw new Error('No se detectaron registros válidos (ni URLs ni estados Winning/Losing) en el texto del PDF.');
+      }
+
+      const matches = [];
+      for (let i = 0; i < outcomes.length; i++) {
+        const prevEnd = i === 0 ? 0 : outcomes[i - 1].endIndex;
+        const segment = text.slice(prevEnd, outcomes[i].endIndex).trim();
+        const parsed = buildMatchFromSegment(segment, '', outcomes[i].status);
+        if (parsed) matches.push(parsed);
+      }
+
+      return rebuildPayloadSummary(matches, pdfFile.name, pdfSummary);
     }
 
     const matches = [];
+    for (let i = 0; i < anchors.length; i++) {
+      const current = anchors[i];
+      const prevEnd = i === 0 ? 0 : anchors[i - 1].endIndex;
+      const nextStart = i === anchors.length - 1 ? text.length : anchors[i + 1].index;
 
-    for (let i = 0; i < urlMatches.length; i++) {
-      const currentUrl = urlMatches[i];
-      const prevEnd = i === 0 ? 0 : urlMatches[i - 1].endIndex;
-      const nextStart = i === urlMatches.length - 1 ? text.length : urlMatches[i + 1].index;
+      const leftChunk = text.slice(prevEnd, current.index).trim();
+      const rightChunk = text.slice(current.endIndex, nextStart).trim();
 
-      const leftChunk = text.slice(prevEnd, currentUrl.index).trim();
-      const rightChunk = text.slice(currentUrl.endIndex, nextStart).trim();
+      const resultMatch = rightChunk.match(/\b(Winning|Losing)\b/i);
+      const status = resultMatch
+        ? (resultMatch[1].toLowerCase() === 'winning' ? 'Winning' : 'Losing')
+        : 'Losing';
+      const rightBeforeResult = resultMatch
+        ? rightChunk.slice(0, resultMatch.index).trim()
+        : rightChunk;
 
-      const parsed = buildMatchFromChunks(leftChunk, currentUrl.url, rightChunk);
+      const parsed = buildMatchFromSegment(`${leftChunk} ||| ${rightBeforeResult}`, current.url, status);
       if (parsed) matches.push(parsed);
     }
 
     return rebuildPayloadSummary(matches, pdfFile.name, pdfSummary);
   }
 
-  function buildMatchFromChunks(leftChunk, url, rightChunk) {
+  function buildMatchFromSegment(combinedSegment, url, status) {
+    const [leftPartRaw, rightPartRaw = ''] = combinedSegment.split(' ||| ');
+    const leftChunk = (leftPartRaw || '').trim();
+    const rightBeforeResult = (rightPartRaw || leftPartRaw || '').trim();
+
     const matchId = (url.match(/_(\d+)$/) || [])[1] || `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
 
-    // 1. Buscar fecha/hora dentro del bloque izquierdo (soporta español e inglés)
     const dateRegex = /([a-z]{3,4},?\s+\d{1,2}\s+[a-z]{3,4}\s+\d{4}\s+\d{2}:\d{2})/i;
     const dateMatch = leftChunk.match(dateRegex);
 
@@ -350,17 +389,8 @@
       leagueAndTeamsRaw = leftChunk.slice(dateMatch.index + dateMatch[0].length).trim();
     }
 
-    // 2. Separar Liga y Equipos
     const entities = splitLeagueAndTeams(leagueAndTeamsRaw, url);
-
-    // 3. Extraer estrategia, mercado y cuota del prefijo previo a la fecha
     const marketInfo = extractStrategyMarketAndOdd(prefixBeforeDate);
-
-    // 4. Extraer resultado (Winning / Losing), marcadores HT/FT, cuotas 1X2 y posiciones del bloque derecho
-    const resultMatch = rightChunk.match(/\b(Winning|Losing)\b/i);
-    const result = resultMatch ? (resultMatch[1].toLowerCase() === 'winning' ? 'Winning' : 'Losing') : 'Losing';
-    const rightBeforeResult = resultMatch ? rightChunk.slice(0, resultMatch.index).trim() : rightChunk;
-
     const tailData = parseNumericTail(rightBeforeResult);
 
     return {
@@ -375,20 +405,18 @@
       match_name: entities.matchName,
       url,
       ...tailData,
-      result,
-      is_win: result === 'Winning'
+      result: status,
+      is_win: status === 'Winning'
     };
   }
 
   function extractStrategyMarketAndOdd(prefix) {
     if (!prefix) return { strategy: '-', market: '-', odd: null };
 
-    // Quitar encabezados de tabla si aparecen al inicio del primer registro
     const cleaned = prefix
       .replace(/Name\s+Desired Outcome\s+Odd\s+Date\s+League\s+Match\s+Match URL.*?Result/i, '')
       .trim();
 
-    // Buscar cuota decimal aislada al final del prefijo (ej: 1.85 o 2.00)
     let odd = null;
     let withoutOdd = cleaned;
     const oddMatch = cleaned.match(/\s+(\d+\.\d{2})$/);
@@ -400,7 +428,6 @@
       }
     }
 
-    // Patrones conocidos de mercados
     const marketRegex = /(Ambos Equipos Anotan\s+(?:SI|NO)|(?:Más|Menos)\s+de\s+[\d.]+\s+Goles(?:\s+(?:Primera|Segunda)\s+Parte)?|1X2\s*-\s*[1X2]|Doble Oportunidad\s*-\s*[1X2]+|Sin Empate\s*-\s*[12]|Over\/Under\s+[\d.]+|BTTS\s+(?:Yes|No))/i;
     const mMatch = withoutOdd.match(marketRegex);
 
@@ -463,12 +490,10 @@
       return { ht_score: null, ft_score: null, odds_1x2: null, positions: null, stats: null };
     }
 
-    // Buscar marcadores HT y FT (ej: "0-1 2-1" o "1-0 1-1")
     const scoresMatch = block.match(/\b(\d+-\d+)\s+(\d+-\d+)\b/);
     let ht_score = scoresMatch ? scoresMatch[1] : null;
     let ft_score = scoresMatch ? scoresMatch[2] : null;
 
-    // Buscar cuotas 1X2 (tres decimales consecutivos con formato X.XX)
     let odds_1x2 = null;
     const oddsMatch = block.match(/\b(\d+\.\d{2})\s+(\d+\.\d{2})\s+(\d+\.\d{2})\b/);
     if (oddsMatch) {
@@ -479,7 +504,6 @@
       };
     }
 
-    // Buscar posiciones al final (dos enteros tras las cuotas 1X2)
     let positions = null;
     if (oddsMatch) {
       const afterOdds = block.slice(oddsMatch.index + oddsMatch[0].length).trim();
@@ -492,7 +516,6 @@
       }
     }
 
-    // Extraer estadísticas numéricas previas a los marcadores
     let stats = null;
     if (scoresMatch) {
       const beforeScores = block.slice(0, scoresMatch.index).trim();
