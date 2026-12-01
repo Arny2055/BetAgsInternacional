@@ -4,7 +4,6 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>BETAGS - BetMines PDF to API Parser (LocalStorage)</title>
-  <!-- PDF.js desde CDN -->
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
   <script>
     pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
@@ -135,11 +134,8 @@
 
 <script>
   const STORAGE_KEY = 'BETAGS_BETMINES_API_DATA_V1';
-
-  // Estado global que actúa como tu respuesta de API en memoria y se sincroniza con localStorage
   let currentApiPayload = null;
 
-  // Restaurar datos guardados en localStorage al iniciar la página
   window.addEventListener('DOMContentLoaded', () => {
     const saved = localStorage.getItem(STORAGE_KEY);
     if (saved) {
@@ -163,25 +159,23 @@
     try {
       const parsedPayload = await parseBetminesPdfToApi(file);
 
-      // Si ya existe información en localStorage, fusionar evitando duplicados por ID de partido
       if (currentApiPayload && Array.isArray(currentApiPayload.data)) {
         const mergedMap = new Map();
-        for (const item of currentApiPayload.data) {
-          mergedMap.set(item.id, item);
-        }
-        for (const item of parsedPayload.data) {
-          mergedMap.set(item.id, item);
-        }
-        const mergedData = Array.from(mergedMap.values());
-        currentApiPayload = rebuildPayloadSummary(mergedData, file.name);
+        for (const item of currentApiPayload.data) mergedMap.set(item.id, item);
+        for (const item of parsedPayload.data) mergedMap.set(item.id, item);
+        currentApiPayload = rebuildPayloadSummary(
+          Array.from(mergedMap.values()),
+          file.name,
+          parsedPayload.summary
+        );
       } else {
         currentApiPayload = parsedPayload;
       }
 
       saveToLocalStorage(currentApiPayload);
       applyPayloadToUI(currentApiPayload);
-
     } catch (err) {
+      console.error(err);
       alert('Error al procesar el PDF: ' + err.message);
     } finally {
       btn.textContent = 'Cargar PDF BetMines';
@@ -258,129 +252,185 @@
   }
 
   /**
-   * MOTOR PRINCIPAL: Convierte el PDF de BetMines en una estructura JSON tipo API REST
+   * MOTOR RESILIENTE: Extrae filas usando las URLs de partidos como anclas principales
    */
   async function parseBetminesPdfToApi(pdfFile) {
     const arrayBuffer = await pdfFile.arrayBuffer();
     const pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
 
-    let fullTextLines = [];
+    let lines = [];
 
-    // 1. Extraer texto página por página ordenado por coordenadas visuales (Y desc, X asc)
     for (let pageNum = 1; pageNum <= pdf.numPages; pageNum++) {
       const page = await pdf.getPage(pageNum);
       const textContent = await page.getTextContent();
 
       const rowsMap = new Map();
       for (const item of textContent.items) {
+        if (!item.str || !item.str.trim()) continue;
         const y = Math.round(item.transform[5] / 3) * 3;
         if (!rowsMap.has(y)) rowsMap.set(y, []);
-        rowsMap.get(y).push({ x: item.transform[4], str: item.str });
+        rowsMap.get(y).push({ x: item.transform[4], str: item.str.trim() });
       }
 
       const sortedY = Array.from(rowsMap.keys()).sort((a, b) => b - a);
       for (const y of sortedY) {
         const lineText = rowsMap.get(y)
           .sort((a, b) => a.x - b.x)
-          .map(item => item.str.trim())
-          .filter(Boolean)
-          .join(' ');
-        if (lineText) fullTextLines.push(lineText);
+          .map(i => i.str)
+          .join(' ')
+          .replace(/\s+/g, ' ')
+          .trim();
+        if (lineText) lines.push(lineText);
       }
     }
 
-    // 2. Normalizar saltos de línea dentro de URLs y texto continuo
-    const rawBlob = fullTextLines.join(' ')
-      .replace(/https:\/\/betmines\.\s+com/g, 'https://betmines.com')
-      .replace(/predictions-\s+/g, 'predictions-');
+    // Normalizar URLs partidas por saltos de línea o espacios antes/después de puntos o guiones
+    let text = lines.join(' ')
+      .replace(/https?:\s*\/\/\s*betmines\s*\.\s*com/gi, 'https://betmines.com')
+      .replace(/\/matches\s*\//gi, '/matches/')
+      .replace(/predictions\s*-\s*/gi, 'predictions-')
+      .replace(/([a-z0-9])\s+-\s+([a-z0-9])/gi, '$1-$2')
+      .replace(/\s+_\s*(\d+)/g, '_$1');
 
-    // 3. Patrón de captura por fila (soporta múltiples mercados y cuotas opcionales)
-    const marketPattern = [
-      'Ambos Equipos Anotan (?:SI|NO)',
-      '(?:Más|Menos) de [\\d.]+ Goles(?: Primera Parte| Segunda Parte)?',
-      '1X2 - [1X2]',
-      'Doble Oportunidad - [1X2]+',
-      'Sin Empate - [12]',
-      'Hándicap Asiático [^\\d]+ [+-]?[\\d.]+'
-    ].join('|');
+    // Extraer resumen global si aparece en el texto (ej: "45.66 % -6.87 %")
+    let pdfSummary = { success_rate: null, overall_roi: null };
+    const summaryMatch = text.match(/(\d+\.\d{1,2})\s*%\s+(-?\d+\.\d{1,2})\s*%/);
+    if (summaryMatch) {
+      pdfSummary.success_rate = parseFloat(summaryMatch[1]);
+      pdfSummary.overall_roi = parseFloat(summaryMatch[2]);
+    }
 
-    const rowRegex = new RegExp(
-      `([a-zA-Z0-9_-]+)\\s+` +
-      `(${marketPattern})\\s+` +
-      `(?:(\\d+\\.\\d{2})\\s+)?` +
-      `([a-z]{3},\\s+\\d{1,2}\\s+[a-z]{3}\\s+\\d{4}\\s+\\d{2}:\\d{2})\\s+` +
-      `(.+?)\\s+` +
-      `(https:\\/\\/betmines\\.com\\/matches\\/[^\\s]+(?:\\s+[^\\s]+)*?_\\d+)\\s+` +
-      `([\\d\\s.-]+?)\\s+` +
-      `(Winning|Losing)` +
-      `(?:\\s+([\\d.]+)\\s*%\\s+([-\\d.]+)\\s*%)?`,
-      'gi'
-    );
+    // Buscar todas las ocurrencias de URLs de partidos como ancla de cada registro
+    const urlRegex = /https:\/\/betmines\.com\/matches\/[^\s]+?_\d+/gi;
+    const urlMatches = [];
+    let uMatch;
+    while ((uMatch = urlRegex.exec(text)) !== null) {
+      urlMatches.push({
+        url: uMatch[0],
+        index: uMatch.index,
+        endIndex: uMatch.index + uMatch[0].length
+      });
+    }
+
+    if (urlMatches.length === 0) {
+      throw new Error('No se encontraron enlaces de partidos de BetMines en el PDF.');
+    }
 
     const matches = [];
-    let pdfSummary = { success_rate: null, overall_roi: null };
-    let match;
 
-    while ((match = rowRegex.exec(rawBlob)) !== null) {
-      const [
-        _,
-        strategyName,
-        desiredOutcome,
-        pickOdd,
-        matchDate,
-        leagueAndTeams,
-        rawUrl,
-        numericBlock,
-        status,
-        successRate,
-        overallRoi
-      ] = match;
+    for (let i = 0; i < urlMatches.length; i++) {
+      const currentUrl = urlMatches[i];
+      const prevEnd = i === 0 ? 0 : urlMatches[i - 1].endIndex;
+      const nextStart = i === urlMatches.length - 1 ? text.length : urlMatches[i + 1].index;
 
-      if (successRate && overallRoi) {
-        pdfSummary.success_rate = parseFloat(successRate);
-        pdfSummary.overall_roi = parseFloat(overallRoi);
-      }
+      const leftChunk = text.slice(prevEnd, currentUrl.index).trim();
+      const rightChunk = text.slice(currentUrl.endIndex, nextStart).trim();
 
-      const cleanUrl = rawUrl.replace(/\s+/g, '');
-      const matchId = cleanUrl.split('_').pop();
-      const parsedEntities = splitLeagueAndTeams(leagueAndTeams.trim(), cleanUrl);
-      const parsedNumbers = parseNumericTail(numericBlock.trim());
-
-      matches.push({
-        id: matchId,
-        strategy: strategyName.trim(),
-        market: desiredOutcome.trim(),
-        odd: pickOdd ? parseFloat(pickOdd) : null,
-        date: matchDate.trim(),
-        league: parsedEntities.league,
-        home_team: parsedEntities.homeTeam,
-        away_team: parsedEntities.awayTeam,
-        match_name: parsedEntities.matchName,
-        url: cleanUrl,
-        ...parsedNumbers,
-        result: status,
-        is_win: status === 'Winning'
-      });
+      const parsed = buildMatchFromChunks(leftChunk, currentUrl.url, rightChunk);
+      if (parsed) matches.push(parsed);
     }
 
     return rebuildPayloadSummary(matches, pdfFile.name, pdfSummary);
   }
 
-  /**
-   * Separa Liga, Equipo Local y Equipo Visitante apoyándose en el guion " - " y el slug de la URL
-   */
-  function splitLeagueAndTeams(text, url) {
-    const dashIndex = text.lastIndexOf(' - ');
-    if (dashIndex === -1) {
-      return { league: '', homeTeam: text, awayTeam: '', matchName: text };
+  function buildMatchFromChunks(leftChunk, url, rightChunk) {
+    const matchId = (url.match(/_(\d+)$/) || [])[1] || `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+
+    // 1. Buscar fecha/hora dentro del bloque izquierdo (soporta español e inglés)
+    const dateRegex = /([a-z]{3,4},?\s+\d{1,2}\s+[a-z]{3,4}\s+\d{4}\s+\d{2}:\d{2})/i;
+    const dateMatch = leftChunk.match(dateRegex);
+
+    let dateStr = '';
+    let leagueAndTeamsRaw = leftChunk;
+    let prefixBeforeDate = '';
+
+    if (dateMatch) {
+      dateStr = dateMatch[1].trim();
+      prefixBeforeDate = leftChunk.slice(0, dateMatch.index).trim();
+      leagueAndTeamsRaw = leftChunk.slice(dateMatch.index + dateMatch[0].length).trim();
     }
 
-    const leftPart = text.slice(0, dashIndex).trim();
-    const awayTeam = text.slice(dashIndex + 3).trim();
+    // 2. Separar Liga y Equipos
+    const entities = splitLeagueAndTeams(leagueAndTeamsRaw, url);
 
-    const slugMatch = url.match(/predictions-(.+?)_\d+$/);
+    // 3. Extraer estrategia, mercado y cuota del prefijo previo a la fecha
+    const marketInfo = extractStrategyMarketAndOdd(prefixBeforeDate);
+
+    // 4. Extraer resultado (Winning / Losing), marcadores HT/FT, cuotas 1X2 y posiciones del bloque derecho
+    const resultMatch = rightChunk.match(/\b(Winning|Losing)\b/i);
+    const result = resultMatch ? (resultMatch[1].toLowerCase() === 'winning' ? 'Winning' : 'Losing') : 'Losing';
+    const rightBeforeResult = resultMatch ? rightChunk.slice(0, resultMatch.index).trim() : rightChunk;
+
+    const tailData = parseNumericTail(rightBeforeResult);
+
+    return {
+      id: matchId,
+      strategy: marketInfo.strategy,
+      market: marketInfo.market,
+      odd: marketInfo.odd,
+      date: dateStr,
+      league: entities.league,
+      home_team: entities.homeTeam,
+      away_team: entities.awayTeam,
+      match_name: entities.matchName,
+      url,
+      ...tailData,
+      result,
+      is_win: result === 'Winning'
+    };
+  }
+
+  function extractStrategyMarketAndOdd(prefix) {
+    if (!prefix) return { strategy: '-', market: '-', odd: null };
+
+    // Quitar encabezados de tabla si aparecen al inicio del primer registro
+    const cleaned = prefix
+      .replace(/Name\s+Desired Outcome\s+Odd\s+Date\s+League\s+Match\s+Match URL.*?Result/i, '')
+      .trim();
+
+    // Buscar cuota decimal aislada al final del prefijo (ej: 1.85 o 2.00)
+    let odd = null;
+    let withoutOdd = cleaned;
+    const oddMatch = cleaned.match(/\s+(\d+\.\d{2})$/);
+    if (oddMatch) {
+      const candidate = parseFloat(oddMatch[1]);
+      if (candidate >= 1.01 && candidate <= 50) {
+        odd = candidate;
+        withoutOdd = cleaned.slice(0, oddMatch.index).trim();
+      }
+    }
+
+    // Patrones conocidos de mercados
+    const marketRegex = /(Ambos Equipos Anotan\s+(?:SI|NO)|(?:Más|Menos)\s+de\s+[\d.]+\s+Goles(?:\s+(?:Primera|Segunda)\s+Parte)?|1X2\s*-\s*[1X2]|Doble Oportunidad\s*-\s*[1X2]+|Sin Empate\s*-\s*[12]|Over\/Under\s+[\d.]+|BTTS\s+(?:Yes|No))/i;
+    const mMatch = withoutOdd.match(marketRegex);
+
+    if (mMatch) {
+      const strategy = withoutOdd.slice(0, mMatch.index).trim() || '-';
+      const market = mMatch[0].replace(/\s+/g, ' ').trim();
+      return { strategy, market, odd };
+    }
+
+    const parts = withoutOdd.split(/\s+/).filter(Boolean);
+    return {
+      strategy: parts[0] || '-',
+      market: parts.slice(1).join(' ') || '-',
+      odd
+    };
+  }
+
+  function splitLeagueAndTeams(text, url) {
+    const cleanText = text.replace(/\s+/g, ' ').trim();
+    const dashIndex = cleanText.lastIndexOf(' - ');
+    if (dashIndex === -1) {
+      return { league: '', homeTeam: cleanText || '-', awayTeam: '-', matchName: cleanText || '-' };
+    }
+
+    const leftPart = cleanText.slice(0, dashIndex).trim();
+    const awayTeam = cleanText.slice(dashIndex + 3).trim();
+
+    const slugMatch = url.match(/predictions-(.+?)_\d+$/i);
     if (slugMatch) {
-      const fullSlug = slugMatch[1];
+      const fullSlug = slugMatch[1].toLowerCase();
       const awaySlug = normalizeSlug(awayTeam);
       let homeSlug = fullSlug;
       if (awaySlug && fullSlug.endsWith('-' + awaySlug)) {
@@ -388,16 +438,16 @@
       }
 
       const homeWordCount = homeSlug.split('-').filter(Boolean).length;
-      const leftWords = leftPart.split(/\s+/);
+      const leftWords = leftPart.split(/\s+/).filter(Boolean);
 
-      if (leftWords.length > homeWordCount) {
+      if (homeWordCount > 0 && leftWords.length > homeWordCount) {
         const homeTeam = leftWords.slice(-homeWordCount).join(' ');
         const league = leftWords.slice(0, -homeWordCount).join(' ');
         return { league, homeTeam, awayTeam, matchName: `${homeTeam} vs ${awayTeam}` };
       }
     }
 
-    return { league: leftPart, homeTeam: leftPart, awayTeam, matchName: `${leftPart} vs ${awayTeam}` };
+    return { league: '', homeTeam: leftPart, awayTeam, matchName: `${leftPart} vs ${awayTeam}` };
   }
 
   function normalizeSlug(str) {
@@ -408,51 +458,60 @@
       .replace(/^-+|-+$/g, '');
   }
 
-  /**
-   * Extrae marcadores HT/FT, cuotas 1X2, posiciones y estadísticas FT del bloque numérico
-   */
   function parseNumericTail(block) {
-    const scoreRegex = /(\d+-\d+)\s+(\d+-\d+)\s+(\d+\.\d{2})\s+(\d+\.\d{2})\s+(\d+\.\d{2})(?:\s+(\d+)\s+(\d+))?$/;
-    const tailMatch = block.match(scoreRegex);
-
-    if (!tailMatch) {
+    if (!block) {
       return { ht_score: null, ft_score: null, odds_1x2: null, positions: null, stats: null };
     }
 
-    const statsPart = block.slice(0, tailMatch.index).trim();
-    const statTokens = statsPart ? statsPart.split(/\s+/).map(Number).filter(n => !isNaN(n)) : [];
+    // Buscar marcadores HT y FT (ej: "0-1 2-1" o "1-0 1-1")
+    const scoresMatch = block.match(/\b(\d+-\d+)\s+(\d+-\d+)\b/);
+    let ht_score = scoresMatch ? scoresMatch[1] : null;
+    let ft_score = scoresMatch ? scoresMatch[2] : null;
 
-    let stats = null;
-    if (statTokens.length >= 12) {
-      stats = {
-        attacks: { home: statTokens[0], away: statTokens[1] },
-        dangerous_attacks: { home: statTokens[2], away: statTokens[3] },
-        shots_on_goal: { home: statTokens[4], away: statTokens[5] },
-        total_shots: { home: statTokens[6], away: statTokens[7] },
-        possession: { home: statTokens[8], away: statTokens[9] },
-        corners: { home: statTokens[10], away: statTokens[11] }
+    // Buscar cuotas 1X2 (tres decimales consecutivos con formato X.XX)
+    let odds_1x2 = null;
+    const oddsMatch = block.match(/\b(\d+\.\d{2})\s+(\d+\.\d{2})\s+(\d+\.\d{2})\b/);
+    if (oddsMatch) {
+      odds_1x2 = {
+        home: parseFloat(oddsMatch[1]),
+        draw: parseFloat(oddsMatch[2]),
+        away: parseFloat(oddsMatch[3])
       };
     }
 
-    return {
-      ht_score: tailMatch[1],
-      ft_score: tailMatch[2],
-      odds_1x2: {
-        home: parseFloat(tailMatch[3]),
-        draw: parseFloat(tailMatch[4]),
-        away: parseFloat(tailMatch[5])
-      },
-      positions: {
-        home: tailMatch[6] ? parseInt(tailMatch[6], 10) : null,
-        away: tailMatch[7] ? parseInt(tailMatch[7], 10) : null
-      },
-      stats
-    };
+    // Buscar posiciones al final (dos enteros tras las cuotas 1X2)
+    let positions = null;
+    if (oddsMatch) {
+      const afterOdds = block.slice(oddsMatch.index + oddsMatch[0].length).trim();
+      const posMatch = afterOdds.match(/^(\d{1,2})\s+(\d{1,2})\b/);
+      if (posMatch) {
+        positions = {
+          home: parseInt(posMatch[1], 10),
+          away: parseInt(posMatch[2], 10)
+        };
+      }
+    }
+
+    // Extraer estadísticas numéricas previas a los marcadores
+    let stats = null;
+    if (scoresMatch) {
+      const beforeScores = block.slice(0, scoresMatch.index).trim();
+      const statTokens = beforeScores.split(/\s+/).map(Number).filter(n => !isNaN(n));
+      if (statTokens.length >= 12) {
+        stats = {
+          attacks: { home: statTokens[0], away: statTokens[1] },
+          dangerous_attacks: { home: statTokens[2], away: statTokens[3] },
+          shots_on_goal: { home: statTokens[4], away: statTokens[5] },
+          total_shots: { home: statTokens[6], away: statTokens[7] },
+          possession: { home: statTokens[8], away: statTokens[9] },
+          corners: { home: statTokens[10], away: statTokens[11] }
+        };
+      }
+    }
+
+    return { ht_score, ft_score, odds_1x2, positions, stats };
   }
 
-  /**
-   * Renderiza los datos filtrados en la tabla
-   */
   function renderTable() {
     if (!currentApiPayload) return;
 
@@ -463,9 +522,9 @@
     const filtered = currentApiPayload.data.filter(row => {
       const matchesStatus = statusFilter === 'ALL' || row.result === statusFilter;
       const matchesText = !query ||
-        row.league.toLowerCase().includes(query) ||
-        row.match_name.toLowerCase().includes(query) ||
-        row.market.toLowerCase().includes(query);
+        (row.league || '').toLowerCase().includes(query) ||
+        (row.match_name || '').toLowerCase().includes(query) ||
+        (row.market || '').toLowerCase().includes(query);
       return matchesStatus && matchesText;
     });
 
@@ -476,10 +535,10 @@
 
     tbody.innerHTML = filtered.map(r => `
       <tr>
-        <td>${r.date}</td>
+        <td>${r.date || '-'}</td>
         <td>${r.league || '-'}</td>
         <td><strong>${r.home_team}</strong> vs <strong>${r.away_team}</strong></td>
-        <td>${r.market}</td>
+        <td>${r.market || '-'}</td>
         <td>${r.odd ? r.odd.toFixed(2) : '-'}</td>
         <td>${r.ht_score || '-'}</td>
         <td><strong>${r.ft_score || '-'}</strong></td>
