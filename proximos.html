@@ -12,7 +12,7 @@
     }
     * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, sans-serif; }
     body { background: var(--bg); color: var(--text); padding: 20px; max-width: 1280px; margin: 0 auto; }
-    .nav { display: flex; gap: 10px; margin-bottom: 16px; }
+    .nav { display: flex; gap: 10px; margin-bottom: 16px; flex-wrap: wrap; }
     .nav a { color: var(--muted); text-decoration: none; padding: 8px 14px; border-radius: 6px; border: 1px solid var(--border); font-size: 0.88rem; font-weight: 600; }
     .nav a.active { background: var(--accent); color: #0f172a; border-color: var(--accent); }
     .panel { background: var(--surface); padding: 18px 20px; border-radius: 10px; border: 1px solid var(--border); margin-bottom: 20px; }
@@ -101,6 +101,7 @@
   };
 
   let historyMatches = [];
+  let validScoredHistory = [];
 
   window.addEventListener('DOMContentLoaded', () => {
     try {
@@ -108,13 +109,20 @@
       if (raw) {
         const parsed = JSON.parse(raw);
         historyMatches = Array.isArray(parsed.data) ? parsed.data : [];
+        validScoredHistory = historyMatches
+          .map(m => ({
+            ...m,
+            hg: Number.isFinite(Number(m.home_goals)) ? Number(m.home_goals) : null,
+            ag: Number.isFinite(Number(m.away_goals)) ? Number(m.away_goals) : null
+          }))
+          .filter(m => m.hg !== null && m.ag !== null);
       }
     } catch (e) {}
 
     const statusEl = document.getElementById('dbStatus');
-    statusEl.textContent = historyMatches.length > 0
-      ? `Base histórica activa: ${historyMatches.length} partidos`
-      : 'Sin PDF en data.html (usará GF/GA pegados como respaldo)';
+    statusEl.textContent = validScoredHistory.length > 0
+      ? `Base histórica activa: ${validScoredHistory.length} partidos con marcador (de ${historyMatches.length})`
+      : 'Sin marcadores válidos en data.html (usará GF/GA pegados como respaldo)';
 
     const savedUpcoming = localStorage.getItem(UPCOMING_KEY);
     if (savedUpcoming) {
@@ -134,31 +142,35 @@
   }
 
   function isSameTeam(dbTeam, targetTeam) {
-    const a = normalizeTeamName(dbTeam);
-    const b = normalizeTeamName(targetTeam);
+    const a = normalizeTeamName(dbTeam || '');
+    const b = normalizeTeamName(targetTeam || '');
     if (!a || !b) return false;
     return a === b || a.includes(b) || b.includes(a);
   }
 
-  /**
-   * Busca los últimos 10 partidos del equipo en su condición exacta (Local en casa / Visitante fuera)
-   * y guarda el detalle estructurado de cada partido para visualizarlo en index.html
-   */
-  function getLast10SplitStats(teamName, isHome) {
-    const valid = historyMatches
-      .filter(m => m.home_goals !== null && m.away_goals !== null)
+  function getLast10SplitStats(teamName, isHome, fallbackGF, fallbackGA) {
+    const valid = validScoredHistory
       .filter(m => isHome ? isSameTeam(m.home_team, teamName) : isSameTeam(m.away_team, teamName))
       .sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0))
       .slice(0, 10);
 
-    if (valid.length === 0) return null;
+    if (valid.length === 0) {
+      return {
+        games: 0,
+        totalGF: 0,
+        totalGA: 0,
+        avgGF: fallbackGF,
+        avgGA: fallbackGA,
+        recentMatches: []
+      };
+    }
 
     let gf = 0, ga = 0;
     const detailedMatches = [];
 
     for (const m of valid) {
-      const teamGF = isHome ? m.home_goals : m.away_goals;
-      const teamGA = isHome ? m.away_goals : m.home_goals;
+      const teamGF = isHome ? m.hg : m.ag;
+      const teamGA = isHome ? m.ag : m.hg;
       gf += teamGF;
       ga += teamGA;
 
@@ -171,7 +183,7 @@
         league: m.league || '-',
         home_team: m.home_team,
         away_team: m.away_team,
-        ft_score: m.ft_score,
+        ft_score: m.ft_score || `${m.hg}-${m.ag}`,
         ht_score: m.ht_score || '-',
         gf: teamGF,
         ga: teamGA,
@@ -179,12 +191,15 @@
       });
     }
 
+    const avgGF = +(gf / valid.length).toFixed(3);
+    const avgGA = +(ga / valid.length).toFixed(3);
+
     return {
       games: valid.length,
       totalGF: gf,
       totalGA: ga,
-      avgGF: +(gf / valid.length).toFixed(3),
-      avgGA: +(ga / valid.length).toFixed(3),
+      avgGF: avgGF > 0 ? avgGF : fallbackGF,
+      avgGA: avgGA > 0 ? avgGA : fallbackGA,
       recentMatches: detailedMatches
     };
   }
@@ -212,25 +227,25 @@
       const competition = compMatch ? compMatch[1].trim() : 'Liga';
 
       const leftNums = (beforeCore.match(/\d+\.\d+/g) || []).map(Number);
-      const pastedHomeGA = leftNums.length >= 3 ? leftNums[1] : 1.20;
-      const pastedHomeGF = leftNums.length >= 3 ? leftNums[2] : 1.20;
+      const pastedHomeGA = leftNums.length >= 3 && leftNums[1] > 0 ? leftNums[1] : 1.20;
+      const pastedHomeGF = leftNums.length >= 3 && leftNums[2] > 0 ? leftNums[2] : 1.20;
 
       const rightNums = (afterCore.match(/\d+\.\d+/g) || []).map(Number);
-      const pastedAwayGF = rightNums.length >= 3 ? rightNums[1] : 1.20;
-      const pastedAwayGA = rightNums.length >= 3 ? rightNums[2] : 1.20;
+      const pastedAwayGF = rightNums.length >= 3 && rightNums[1] > 0 ? rightNums[1] : 1.20;
+      const pastedAwayGA = rightNums.length >= 3 && rightNums[2] > 0 ? rightNums[2] : 1.20;
 
-      const homeL10 = getLast10SplitStats(homeTeam, true);
-      const awayL10 = getLast10SplitStats(awayTeam, false);
+      const homeL10 = getLast10SplitStats(homeTeam, true, pastedHomeGF, pastedHomeGA);
+      const awayL10 = getLast10SplitStats(awayTeam, false, pastedAwayGF, pastedAwayGA);
 
       results.push({
         competition,
         time,
         homeTeam,
         awayTeam,
-        homeStats: homeL10 || { games: 0, totalGF: 0, totalGA: 0, avgGF: pastedHomeGF, avgGA: pastedHomeGA, recentMatches: [] },
-        awayStats: awayL10 || { games: 0, totalGF: 0, totalGA: 0, avgGF: pastedAwayGF, avgGA: pastedAwayGA, recentMatches: [] },
-        homeSource: homeL10 ? `PDF L10 (${homeL10.games}P)` : 'Tabla Pegada',
-        awaySource: awayL10 ? `PDF L10 (${awayL10.games}P)` : 'Tabla Pegada'
+        homeStats: homeL10,
+        awayStats: awayL10,
+        homeSource: homeL10.games > 0 ? `PDF L10 (${homeL10.games}P)` : 'Tabla Pegada',
+        awaySource: awayL10.games > 0 ? `PDF L10 (${awayL10.games}P)` : 'Tabla Pegada'
       });
     }
 
