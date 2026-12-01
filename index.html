@@ -12,7 +12,7 @@
     }
     * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, sans-serif; }
     body { background: var(--bg); color: var(--text); padding: 20px; max-width: 1320px; margin: 0 auto; }
-    .nav { display: flex; gap: 10px; margin-bottom: 16px; }
+    .nav { display: flex; gap: 10px; margin-bottom: 16px; flex-wrap: wrap; }
     .nav a { color: var(--muted); text-decoration: none; padding: 8px 14px; border-radius: 6px; border: 1px solid var(--border); font-size: 0.88rem; font-weight: 600; }
     .nav a.active { background: var(--accent); color: #0f172a; border-color: var(--accent); }
     .header-bar {
@@ -43,7 +43,6 @@
     .hi { color: var(--hi); }
     .empty-state { text-align: center; padding: 45px; color: var(--muted); }
 
-    /* Panel de Auditoría L10 */
     .audit-panel {
       display: none;
       background: var(--surface);
@@ -79,7 +78,7 @@
       padding: 10px 14px;
       background: rgba(15, 23, 42, 0.7);
       border-bottom: 1px solid var(--border);
-      display: flex; justify-content: space-between; align-items: center;
+      display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;
     }
     .team-card-title { font-weight: 700; font-size: 0.9rem; }
     .team-card-metrics { font-size: 0.8rem; color: var(--accent); font-weight: 600; }
@@ -134,7 +133,6 @@
     </table>
   </div>
 
-  <!-- Panel desplegable con los 10 partidos más recientes de cada equipo -->
   <div id="auditPanel" class="audit-panel">
     <div class="audit-header">
       <div class="audit-title" id="auditTitle">Detalle de Últimos 10 Partidos</div>
@@ -174,8 +172,8 @@
   }
 
   function calculateGeometricPoisson(homeGF, homeGA, awayGF, awayGA) {
-    const lambdaHome = Math.sqrt(Math.max(0.05, homeGF) * Math.max(0.05, awayGA));
-    const lambdaAway = Math.sqrt(Math.max(0.05, awayGF) * Math.max(0.05, homeGA));
+    const lambdaHome = Math.sqrt(Math.max(0.05, Number(homeGF) || 0.05) * Math.max(0.05, Number(awayGA) || 0.05));
+    const lambdaAway = Math.sqrt(Math.max(0.05, Number(awayGF) || 0.05) * Math.max(0.05, Number(homeGA) || 0.05));
 
     const maxGoals = 10;
     let pHome = 0, pDraw = 0, pAway = 0;
@@ -260,8 +258,8 @@
       `Muestra Histórica L10: ${m.homeTeam} (Local) vs ${m.awayTeam} (Visitante)`;
 
     document.getElementById('formulaBox').innerHTML = `
-      <div><strong>λ Local:</strong> √(GF_Local ${m.homeStats.avgGF.toFixed(2)} × GA_Visita ${m.awayStats.avgGA.toFixed(2)}) = <strong>${res.lambdaHome.toFixed(3)} goles</strong></div>
-      <div><strong>λ Visitante:</strong> √(GF_Visita ${m.awayStats.avgGF.toFixed(2)} × GA_Local ${m.homeStats.avgGA.toFixed(2)}) = <strong>${res.lambdaAway.toFixed(3)} goles</strong></div>
+      <div><strong>λ Local:</strong> √(GF_Local ${Number(m.homeStats.avgGF).toFixed(2)} × GA_Visita ${Number(m.awayStats.avgGA).toFixed(2)}) = <strong>${res.lambdaHome.toFixed(3)} goles</strong></div>
+      <div><strong>λ Visitante:</strong> √(GF_Visita ${Number(m.awayStats.avgGF).toFixed(2)} × GA_Local ${Number(m.homeStats.avgGA).toFixed(2)}) = <strong>${res.lambdaAway.toFixed(3)} goles</strong></div>
       <div><strong>Total Esperado:</strong> ${(res.lambdaHome + res.lambdaAway).toFixed(2)} goles</div>
     `;
 
@@ -283,11 +281,11 @@
         <div class="team-card">
           <div class="team-card-header">
             <span class="team-card-title">${teamName} — ${roleLabel}</span>
-            <span class="team-card-metrics">GF: ${statsObj.avgGF.toFixed(2)} | GA: ${statsObj.avgGA.toFixed(2)}</span>
+            <span class="team-card-metrics">GF: ${Number(statsObj.avgGF).toFixed(2)} | GA: ${Number(statsObj.avgGA).toFixed(2)}</span>
           </div>
           <div class="fallback-note">
             No se encontraron partidos previos de <strong>${teamName}</strong> en esta condición dentro de <code>data.html</code>.<br/>
-            Se están usando los promedios pegados desde la tabla (GF ${statsObj.avgGF.toFixed(2)} / GA ${statsObj.avgGA.toFixed(2)}).
+            Se están usando los promedios pegados desde la tabla (GF ${Number(statsObj.avgGF).toFixed(2)} / GA ${Number(statsObj.avgGA).toFixed(2)}).
           </div>
         </div>
       `;
@@ -308,8 +306,8 @@
     return `
       <div class="team-card">
         <div class="team-card-header">
-          <span class="team-card-title">${teamName} — ${roleLabel} (${list.length}P)</span>
-          <span class="team-card-metrics">Prom. GF: ${statsObj.avgGF.toFixed(2)} | Prom. GA: ${statsObj.avgGA.toFixed(2)}</span>
+          <span class="team-card-title">${teamName} — ${roleLabel} (${list.length}P | Total ${statsObj.totalGF ?? '-'}GF / ${statsObj.totalGA ?? '-'}GA)</span>
+          <span class="team-card-metrics">Prom. GF: ${Number(statsObj.avgGF).toFixed(2)} | Prom. GA: ${Number(statsObj.avgGA).toFixed(2)}</span>
         </div>
         <div style="overflow-x:auto;">
           <table class="mini-table">
