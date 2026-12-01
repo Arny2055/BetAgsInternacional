@@ -21,6 +21,11 @@
     }
     h1 { font-size: 1.1rem; font-weight: 700; }
     .sub { font-size: 0.82rem; color: var(--muted); margin-top: 3px; }
+    .toolbar-right { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+    .filter-toggle {
+      display: flex; align-items: center; gap: 7px; font-size: 0.84rem; color: var(--text);
+      background: #0f172a; border: 1px solid var(--border); padding: 7px 12px; border-radius: 6px; cursor: pointer;
+    }
     button {
       background: var(--accent); color: #0f172a; border: none; padding: 8px 14px;
       border-radius: 6px; font-weight: 600; cursor: pointer; font-size: 0.85rem;
@@ -108,7 +113,13 @@
       <h1>PROBABILIDADES POISSON GEOMÉTRICO (FT)</h1>
       <div class="sub">Haz clic sobre cualquier partido para ver los 10 partidos más recientes (Local/Local y Visita/Visita) usados en el cálculo</div>
     </div>
-    <button onclick="window.location.href='proximos.html'">+ Cargar Nuevos Partidos</button>
+    <div class="toolbar-right">
+      <label class="filter-toggle">
+        <input type="checkbox" id="onlyWithHistory" onchange="applyFilterAndRender()" />
+        Solo partidos con historial en PDF
+      </label>
+      <button onclick="window.location.href='proximos.html'">+ Cargar Nuevos Partidos</button>
+    </div>
   </div>
 
   <div class="table-wrap">
@@ -145,6 +156,7 @@
 <script>
   const UPCOMING_KEY = 'BETAGS_PROXIMOS_POISSON_V1';
   let loadedMatches = [];
+  let visibleMatches = [];
   let selectedIndex = null;
 
   function resolveRecentGoals(rm, isHome) {
@@ -186,15 +198,22 @@
       const totalGA = hydratedList.reduce((acc, x) => acc + x.ga, 0);
       const avgGF = +(totalGF / hydratedList.length).toFixed(3);
       const avgGA = +(totalGA / hydratedList.length).toFixed(3);
-      return { ...statsObj, totalGF, totalGA, avgGF, avgGA, recentMatches: hydratedList };
+      return { ...statsObj, games: hydratedList.length, totalGF, totalGA, avgGF, avgGA, recentMatches: hydratedList };
     }
 
     return {
       ...statsObj,
+      games: 0,
       avgGF: Number(statsObj.avgGF) || 1.20,
       avgGA: Number(statsObj.avgGA) || 1.20,
       recentMatches: []
     };
+  }
+
+  function hasPdfHistory(m) {
+    const hg = (m.homeStats?.recentMatches?.length || 0) > 0 || (m.homeStats?.games || 0) > 0;
+    const ag = (m.awayStats?.recentMatches?.length || 0) > 0 || (m.awayStats?.games || 0) > 0;
+    return hg || ag;
   }
 
   window.addEventListener('DOMContentLoaded', () => {
@@ -208,10 +227,18 @@
           homeStats: hydrateStatsObj(m.homeStats || {}, true),
           awayStats: hydrateStatsObj(m.awayStats || {}, false)
         }));
-        renderPoissonTable(loadedMatches);
+        applyFilterAndRender();
       }
     } catch (e) {}
   });
+
+  function applyFilterAndRender() {
+    const onlyHist = document.getElementById('onlyWithHistory').checked;
+    visibleMatches = onlyHist ? loadedMatches.filter(hasPdfHistory) : loadedMatches;
+    selectedIndex = null;
+    document.getElementById('auditPanel').classList.remove('visible');
+    renderPoissonTable(visibleMatches);
+  }
 
   function factorial(n) {
     if (n <= 1) return 1;
@@ -269,6 +296,11 @@
 
   function renderPoissonTable(matches) {
     const tbody = document.getElementById('poissonBody');
+    if (!matches || matches.length === 0) {
+      tbody.innerHTML = '<tr><td colspan="10" class="empty-state">No hay partidos que cumplan con el filtro actual.</td></tr>';
+      return;
+    }
+
     tbody.innerHTML = matches.map((m, idx) => {
       const res = calculateGeometricPoisson(
         m.homeStats.avgGF, m.homeStats.avgGA,
@@ -298,9 +330,9 @@
 
   function selectMatch(idx) {
     selectedIndex = idx;
-    renderPoissonTable(loadedMatches);
+    renderPoissonTable(visibleMatches);
 
-    const m = loadedMatches[idx];
+    const m = visibleMatches[idx];
     if (!m) return;
 
     const res = calculateGeometricPoisson(
@@ -386,7 +418,7 @@
   function closeAuditPanel() {
     selectedIndex = null;
     document.getElementById('auditPanel').classList.remove('visible');
-    renderPoissonTable(loadedMatches);
+    renderPoissonTable(visibleMatches);
   }
 </script>
 </body>
