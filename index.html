@@ -160,11 +160,17 @@
   let selectedIndex = null;
 
   function resolveRecentGoals(rm, isHome) {
-    let gf = (rm.gf !== undefined && rm.gf !== null && rm.gf !== '') ? Number(rm.gf) : NaN;
-    let ga = (rm.ga !== undefined && rm.ga !== null && rm.ga !== '') ? Number(rm.ga) : NaN;
+    if (!rm) return { gf: 0, ga: 0, outcome: 'E' };
+
+    const rawGf = rm.gf !== undefined ? rm.gf : rm.home_goals;
+    const rawGa = rm.ga !== undefined ? rm.ga : rm.away_goals;
+
+    let gf = (rawGf !== undefined && rawGf !== null && rawGf !== '') ? Number(rawGf) : NaN;
+    let ga = (rawGa !== undefined && rawGa !== null && rawGa !== '') ? Number(rawGa) : NaN;
 
     if (!Number.isFinite(gf) || !Number.isFinite(ga)) {
-      const m = String(rm.ft_score || '').match(/(\d+)\s*-\s*(\d+)/);
+      const scoreVal = rm.ft_score || rm.ft || '';
+      const m = String(scoreVal).match(/(\d+)\s*-\s*(\d+)/);
       if (m) {
         const hg = Number(m[1]);
         const ag = Number(m[2]);
@@ -176,8 +182,8 @@
       }
     }
 
-    let outcome = rm.outcome;
-    if (!outcome || outcome === 'E') {
+    let outcome = rm.outcome || rm.res;
+    if (!outcome || !['G', 'E', 'P'].includes(outcome)) {
       if (gf > ga) outcome = 'G';
       else if (gf < ga) outcome = 'P';
       else outcome = 'E';
@@ -187,26 +193,77 @@
   }
 
   function hydrateStatsObj(statsObj, isHome) {
-    const rawList = Array.isArray(statsObj.recentMatches) ? statsObj.recentMatches : [];
+    const safeObj = statsObj || {};
+    const rawList = Array.isArray(safeObj.recentMatches)
+      ? safeObj.recentMatches
+      : (Array.isArray(safeObj.matches) ? safeObj.matches : []);
+
     const hydratedList = rawList.map(rm => {
       const g = resolveRecentGoals(rm, isHome);
-      return { ...rm, gf: g.gf, ga: g.ga, outcome: g.outcome };
+      return {
+        date: rm.date || rm.dt || '-',
+        league: rm.league || rm.lg || '-',
+        home_team: rm.home_team || rm.ht || '-',
+        away_team: rm.away_team || rm.at || '-',
+        ft_score: rm.ft_score || rm.ft || `${g.gf}-${g.ga}`,
+        ht_score: rm.ht_score || rm.ht_s || '-',
+        gf: g.gf,
+        ga: g.ga,
+        outcome: g.outcome
+      };
     });
 
     if (hydratedList.length > 0) {
       const totalGF = hydratedList.reduce((acc, x) => acc + x.gf, 0);
       const totalGA = hydratedList.reduce((acc, x) => acc + x.ga, 0);
-      const avgGF = +(totalGF / hydratedList.length).toFixed(3);
-      const avgGA = +(totalGA / hydratedList.length).toFixed(3);
-      return { ...statsObj, games: hydratedList.length, totalGF, totalGA, avgGF, avgGA, recentMatches: hydratedList };
+      const avgGF = safeObj.avgGF !== undefined && safeObj.avgGF !== null && Number.isFinite(Number(safeObj.avgGF))
+        ? Number(safeObj.avgGF)
+        : +(totalGF / hydratedList.length).toFixed(3);
+      const avgGA = safeObj.avgGA !== undefined && safeObj.avgGA !== null && Number.isFinite(Number(safeObj.avgGA))
+        ? Number(safeObj.avgGA)
+        : +(totalGA / hydratedList.length).toFixed(3);
+
+      return {
+        ...safeObj,
+        games: safeObj.games || hydratedList.length,
+        totalGF: safeObj.totalGF ?? totalGF,
+        totalGA: safeObj.totalGA ?? totalGA,
+        avgGF,
+        avgGA,
+        recentMatches: hydratedList
+      };
     }
 
     return {
-      ...statsObj,
-      games: 0,
-      avgGF: Number(statsObj.avgGF) || 1.20,
-      avgGA: Number(statsObj.avgGA) || 1.20,
+      ...safeObj,
+      games: Number(safeObj.games) || 0,
+      avgGF: Number(safeObj.avgGF) || 1.20,
+      avgGA: Number(safeObj.avgGA) || 1.20,
       recentMatches: []
+    };
+  }
+
+  function normalizeUpcomingMatch(m) {
+    if (!m) return null;
+    const homeTeam = m.homeTeam || m.home_team || '-';
+    const awayTeam = m.awayTeam || m.away_team || '-';
+    const competition = m.competition || m.league || 'Liga';
+    const time = m.time && String(m.time).trim() !== '' ? String(m.time).trim() : '-';
+    const homeStats = hydrateStatsObj(m.homeStats, true);
+    const awayStats = hydrateStatsObj(m.awayStats, false);
+    const homeSource = m.homeSource || (homeStats.games > 0 ? `PDF L10 (${homeStats.games}P)` : 'Base');
+    const awaySource = m.awaySource || (awayStats.games > 0 ? `PDF L10 (${awayStats.games}P)` : 'Base');
+
+    return {
+      ...m,
+      competition,
+      time,
+      homeTeam,
+      awayTeam,
+      homeStats,
+      awayStats,
+      homeSource,
+      awaySource
     };
   }
 
@@ -223,13 +280,10 @@
     const raw = localStorage.getItem(UPCOMING_KEY);
     if (!raw) return;
     try {
-      const matches = JSON.parse(raw);
-      if (Array.isArray(matches) && matches.length > 0) {
-        loadedMatches = matches.map(m => ({
-          ...m,
-          homeStats: hydrateStatsObj(m.homeStats || {}, true),
-          awayStats: hydrateStatsObj(m.awayStats || {}, false)
-        }));
+      const parsed = JSON.parse(raw);
+      const matches = Array.isArray(parsed) ? parsed : (Array.isArray(parsed?.data) ? parsed.data : []);
+      if (matches.length > 0) {
+        loadedMatches = matches.map(normalizeUpcomingMatch).filter(Boolean);
         applyFilterAndRender();
       }
     } catch (e) {}
@@ -374,7 +428,7 @@
           </div>
           <div class="fallback-note">
             No se encontraron partidos previos de <strong>${teamName}</strong> en esta condición dentro de <code>data.html</code>.<br/>
-            Se están usando los promedios pegados desde la tabla (GF ${Number(statsObj.avgGF).toFixed(2)} / GA ${Number(statsObj.avgGA).toFixed(2)}).
+            Se están usando los promedios base/pegados (GF ${Number(statsObj.avgGF).toFixed(2)} / GA ${Number(statsObj.avgGA).toFixed(2)}).
           </div>
         </div>
       `;
