@@ -34,6 +34,7 @@
     button.ok-btn { background: var(--hi); color: #0f172a; }
     button.close-btn { background: transparent; color: var(--muted); border: 1px solid var(--border); padding: 5px 10px; font-size: 0.8rem; }
     button.close-btn:hover { color: var(--text); border-color: var(--text); }
+    button.mini-apply { padding: 3px 7px; font-size: 0.72rem; margin-left: 6px; vertical-align: middle; }
 
     .table-wrap { background: var(--surface); border-radius: 8px; border: 1px solid var(--border); overflow-x: auto; margin-bottom: 20px; }
     table { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
@@ -105,7 +106,7 @@
     .res-P { background: rgba(239, 68, 68, 0.2); color: var(--loss); }
     .fallback-note { padding: 24px 16px; text-align: center; color: var(--muted); font-size: 0.83rem; }
 
-    /* Ventana emergente (Modal EV + Monte Carlo) */
+    /* Ventana emergente (Modal EV + Quarter Kelly + Monte Carlo) */
     .modal-backdrop {
       display: none;
       position: fixed;
@@ -122,7 +123,7 @@
       border: 1px solid var(--accent);
       border-radius: 12px;
       width: 100%;
-      max-width: 540px;
+      max-width: 560px;
       padding: 20px;
       box-shadow: 0 20px 50px rgba(0, 0, 0, 0.6);
     }
@@ -168,7 +169,7 @@
   <div class="header-bar">
     <div>
       <h1>PROBABILIDADES POISSON GEOMÉTRICO (FT)</h1>
-      <div class="sub">Clic en una probabilidad para calcular EV y Max Drawdown (Monte Carlo) · Clic en el nombre del partido para auditar L10</div>
+      <div class="sub">Clic en una probabilidad para calcular EV, Quarter Kelly y Max Drawdown (Monte Carlo) · Clic en el nombre del partido para auditar L10</div>
     </div>
     <div class="toolbar-right">
       <label class="filter-toggle">
@@ -210,7 +211,7 @@
     <div class="audit-grid" id="auditGrid"></div>
   </div>
 
-  <!-- Ventana Emergente: Cuota Bookie, Valor Esperado y Monte Carlo Max Drawdown -->
+  <!-- Ventana Emergente: Cuota Bookie, Valor Esperado, Quarter Kelly y Monte Carlo Max Drawdown -->
   <div id="evModal" class="modal-backdrop" onclick="handleBackdropClick(event)">
     <div class="modal-card">
       <div class="modal-head">
@@ -246,8 +247,8 @@
           <div class="m-val" id="modalEvPct">-</div>
         </div>
         <div class="m-item">
-          <div class="m-lbl">EV por Unidad ($1)</div>
-          <div class="m-val" id="modalEvUnit">-</div>
+          <div class="m-lbl">Quarter Kelly (0.25x)</div>
+          <div class="m-val" id="modalQuarterKelly">-</div>
         </div>
         <div class="m-item">
           <div class="m-lbl">Max Drawdown Promedio (MC)</div>
@@ -277,6 +278,7 @@
   let visibleMatches = [];
   let selectedIndex = null;
   let activeBetDraft = null;
+  let currentSuggestedQuarterKellyPct = 0;
 
   function resolveRecentGoals(rm, isHome) {
     if (!rm) return { gf: 0, ga: 0, outcome: 'E' };
@@ -601,7 +603,7 @@
     renderPoissonTable(visibleMatches);
   }
 
-  /* --- Ventana Emergente: EV + Monte Carlo Max Drawdown --- */
+  /* --- Ventana Emergente: EV + Quarter Kelly + Monte Carlo Max Drawdown --- */
   function openEvModal(event, matchIdx, marketName, prob) {
     event.stopPropagation();
     const m = visibleMatches[matchIdx];
@@ -635,6 +637,21 @@
 
   function handleBackdropClick(e) {
     if (e.target && e.target.id === 'evModal') closeEvModal();
+  }
+
+  function calcQuarterKellyPct(prob, odd) {
+    const b = odd - 1;
+    if (b <= 0 || prob <= 0 || prob >= 1) return 0;
+    const fullKelly = ((prob * b) - (1 - prob)) / b;
+    const quarterKelly = Math.max(0, fullKelly * 0.25);
+    return +(quarterKelly * 100).toFixed(2);
+  }
+
+  function applyQuarterKellyToStake() {
+    if (!Number.isFinite(currentSuggestedQuarterKellyPct)) return;
+    const appliedVal = Math.max(0.1, currentSuggestedQuarterKellyPct);
+    document.getElementById('stakePctInput').value = appliedVal.toFixed(2);
+    recalculateModalEvAndMc();
   }
 
   function simulateMonteCarloMaxDrawdown(prob, odd, stakeFraction, numPaths = 2500, betsPerPath = 100) {
@@ -682,7 +699,7 @@
 
     if (!Number.isFinite(odd) || odd <= 1) {
       document.getElementById('modalEvPct').textContent = '-';
-      document.getElementById('modalEvUnit').textContent = '-';
+      document.getElementById('modalQuarterKelly').textContent = '-';
       document.getElementById('modalMcAvgDd').textContent = '-';
       document.getElementById('modalMcP95Dd').textContent = '-';
       return;
@@ -691,15 +708,18 @@
     const p = activeBetDraft.prob;
     const evUnit = (p * odd) - 1;
     const evPct = evUnit * 100;
+    const qKellyPct = calcQuarterKellyPct(p, odd);
+    currentSuggestedQuarterKellyPct = qKellyPct;
+
     const mc = simulateMonteCarloMaxDrawdown(p, odd, (Number.isFinite(stakePct) && stakePct > 0 ? stakePct : 2) / 100, numPaths, 100);
 
     const evEl = document.getElementById('modalEvPct');
-    evEl.textContent = `${evPct >= 0 ? '+' : ''}${evPct.toFixed(2)}%`;
+    evEl.textContent = `${evPct >= 0 ? '+' : ''}${evPct.toFixed(2)}% (${evUnit >= 0 ? '+' : ''}${evUnit.toFixed(2)}u)`;
     evEl.className = `m-val ${evPct >= 0 ? 'hi' : 'neg'}`;
 
-    const unitEl = document.getElementById('modalEvUnit');
-    unitEl.textContent = `${evUnit >= 0 ? '+' : ''}${evUnit.toFixed(3)} u`;
-    unitEl.className = `m-val ${evUnit >= 0 ? 'hi' : 'neg'}`;
+    const qkEl = document.getElementById('modalQuarterKelly');
+    qkEl.innerHTML = `<span class="${qKellyPct > 0 ? 'hi' : ''}">${qKellyPct.toFixed(2)}%</span>` +
+      (qKellyPct > 0 ? `<button type="button" class="mini-apply" onclick="applyQuarterKellyToStake()">Usar</button>` : '');
 
     const avgDdEl = document.getElementById('modalMcAvgDd');
     avgDdEl.textContent = `${mc.avgDdPct.toFixed(2)}%`;
@@ -713,6 +733,7 @@
     activeBetDraft.stakePct = Number.isFinite(stakePct) && stakePct > 0 ? +stakePct : 2;
     activeBetDraft.evPct = +evPct.toFixed(2);
     activeBetDraft.evUnit = +evUnit.toFixed(4);
+    activeBetDraft.quarterKellyPct = qKellyPct;
     activeBetDraft.mcAvgDdPct = mc.avgDdPct;
     activeBetDraft.mcP95DdPct = mc.p95DdPct;
   }
@@ -745,6 +766,7 @@
       stakePct: activeBetDraft.stakePct,
       evPct: activeBetDraft.evPct,
       evUnit: activeBetDraft.evUnit,
+      quarterKellyPct: activeBetDraft.quarterKellyPct,
       mcAvgDdPct: activeBetDraft.mcAvgDdPct,
       mcP95DdPct: activeBetDraft.mcP95DdPct,
       status: 'Pendiente'
