@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>BETAGS - Bitácora de Apuestas (bitacora.html)</title>
+  <style>
+    :root {
+      --bg: #0f172a; --surface: #1e293b; --border: #334155;
+      --text: #f8fafc; --muted: #94a3b8; --accent: #38bdf8;
+      --win: #22c55e; --loss: #ef4444; --pend: #eab308;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, sans-serif; }
+    body { background: var(--bg); color: var(--text); padding: 20px; max-width: 1320px; margin: 0 auto; }
+    .nav { display: flex; gap: 10px; margin-bottom: 16px; flex-wrap: wrap; }
+    .nav a { color: var(--muted); text-decoration: none; padding: 8px 14px; border-radius: 6px; border: 1px solid var(--border); font-size: 0.88rem; font-weight: 600; }
+    .nav a.active { background: var(--accent); color: #0f172a; border-color: var(--accent); }
+    .header-bar {
+      display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px;
+      background: var(--surface); padding: 16px 20px; border-radius: 10px; border: 1px solid var(--border); margin-bottom: 16px;
+    }
+    h1 { font-size: 1.1rem; font-weight: 700; }
+    .sub { font-size: 0.82rem; color: var(--muted); margin-top: 3px; }
+    .actions { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+    button {
+      background: var(--accent); color: #0f172a; border: none; padding: 8px 14px;
+      border-radius: 6px; font-weight: 600; cursor: pointer; font-size: 0.85rem;
+    }
+    button.secondary { background: transparent; color: var(--text); border: 1px solid var(--border); }
+    button.danger { background: transparent; color: var(--loss); border: 1px solid rgba(239, 68, 68, 0.45); }
+    .bankroll-input {
+      width: 125px; background: #0f172a; border: 1px solid var(--border); color: var(--text);
+      padding: 7px 10px; border-radius: 6px; font-size: 0.88rem; font-weight: 700;
+    }
+
+    .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); gap: 12px; margin-bottom: 18px; }
+    .kpi-card { background: var(--surface); padding: 14px 18px; border-radius: 8px; border: 1px solid var(--border); }
+    .kpi-label { font-size: 0.75rem; color: var(--muted); text-transform: uppercase; margin-bottom: 4px; }
+    .kpi-value { font-size: 1.25rem; font-weight: 700; }
+    .pos { color: var(--win); }
+    .neg { color: var(--loss); }
+
+    .table-wrap { background: var(--surface); border-radius: 8px; border: 1px solid var(--border); overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.84rem; }
+    th, td { padding: 10px 12px; text-align: left; border-bottom: 1px solid var(--border); white-space: nowrap; }
+    th { background: rgba(15, 23, 42, 0.65); color: var(--muted); font-weight: 600; font-size: 0.75rem; text-transform: uppercase; }
+    select.status-sel {
+      background: #0f172a; border: 1px solid var(--border); color: var(--text);
+      padding: 5px 8px; border-radius: 5px; font-size: 0.8rem; font-weight: 600;
+    }
+    .empty-state { text-align: center; padding: 40px; color: var(--muted); }
+  </style>
+</head>
+<body>
+
+  <nav class="nav">
+    <a href="index.html">1. Pronósticos Poisson (index.html)</a>
+    <a href="proximos.html">2. Cargar Próximos (proximos.html)</a>
+    <a href="data.html">3. Base Histórica PDF (data.html)</a>
+    <a href="bitacora.html" class="active">4. Bitácora de Apuestas (bitacora.html)</a>
+  </nav>
+
+  <div class="header-bar">
+    <div>
+      <h1>BITÁCORA DE APUESTAS Y CONTROL DE RIESGO</h1>
+      <div class="sub">Apuestas enviadas desde index.html con EV estimado y simulación Monte Carlo de Max Drawdown</div>
+    </div>
+    <div class="actions">
+      <label style="font-size:0.82rem; color:var(--muted);">Bankroll Base ($):
+        <input type="number" id="bankrollInput" class="bankroll-input" step="10" min="10" value="1000" onchange="saveBankrollAndRender()" />
+      </label>
+      <button class="secondary" onclick="exportBitacoraJson()">Exportar JSON</button>
+      <button class="danger" onclick="clearBitacora()">Limpiar Bitácora</button>
+    </div>
+  </div>
+
+  <div class="kpi-grid">
+    <div class="kpi-card"><div class="kpi-label">Apuestas Registradas</div><div class="kpi-value" id="kpiCount">0</div></div>
+    <div class="kpi-card"><div class="kpi-label">EV Promedio (%)</div><div class="kpi-value" id="kpiAvgEv">-</div></div>
+    <div class="kpi-card"><div class="kpi-label">Max DD MC Prom.</div><div class="kpi-value" id="kpiAvgMcDd">-</div></div>
+    <div class="kpi-card"><div class="kpi-label">P&amp;L Realizado ($)</div><div class="kpi-value" id="kpiPnl">$0.00</div></div>
+    <div class="kpi-card"><div class="kpi-label">Bankroll Actual ($)</div><div class="kpi-value" id="kpiBankroll">$1000.00</div></div>
+  </div>
+
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Fecha/Hora</th>
+          <th>Liga</th>
+          <th>Partido</th>
+          <th>Mercado</th>
+          <th>Prob. / Cuota</th>
+          <th>EV Est.</th>
+          <th>Stake</th>
+          <th>Max DD MC (Avg / P95)</th>
+          <th>Resultado</th>
+          <th>P&amp;L ($)</th>
+          <th>Acción</th>
+        </tr>
+      </thead>
+      <tbody id="bitacoraBody">
+        <tr><td colspan="11" class="empty-state">Aún no hay apuestas en la bitácora. Haz clic en cualquier probabilidad dentro de <strong>index.html</strong> para enviar una.</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+<script>
+  const BITACORA_KEY = 'BETAGS_BITACORA_APUESTAS_V1';
+  const BANKROLL_KEY = 'BETAGS_BITACORA_BANKROLL_V1';
+  let betsList = [];
+  let baseBankroll = 1000;
+
+  window.addEventListener('DOMContentLoaded', () => {
+    const savedBr = localStorage.getItem(BANKROLL_KEY);
+    if (savedBr && Number.isFinite(parseFloat(savedBr))) {
+      baseBankroll = parseFloat(savedBr);
+      document.getElementById('bankrollInput').value = baseBankroll;
+    }
+
+    try {
+      const raw = localStorage.getItem(BITACORA_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) betsList = parsed;
+      }
+    } catch (e) {}
+
+    renderBitacora();
+  });
+
+  function saveBankrollAndRender() {
+    const val = parseFloat(document.getElementById('bankrollInput').value);
+    if (Number.isFinite(val) && val > 0) {
+      baseBankroll = val;
+      localStorage.setItem(BANKROLL_KEY, String(baseBankroll));
+      renderBitacora();
+    }
+  }
+
+  function persistBets() {
+    localStorage.setItem(BITACORA_KEY, JSON.stringify(betsList));
+  }
+
+  function calcBetPnlDollars(bet) {
+    const stakeAmount = baseBankroll * ((Number(bet.stakePct) || 2) / 100);
+    if (bet.status === 'Ganada') return stakeAmount * ((Number(bet.odd) || 1) - 1);
+    if (bet.status === 'Perdida') return -stakeAmount;
+    return 0;
+  }
+
+  function updateBetStatus(id, newStatus) {
+    betsList = betsList.map(b => b.id === id ? { ...b, status: newStatus } : b);
+    persistBets();
+    renderBitacora();
+  }
+
+  function deleteBet(id) {
+    betsList = betsList.filter(b => b.id !== id);
+    persistBets();
+    renderBitacora();
+  }
+
+  function clearBitacora() {
+    if (!confirm('¿Borrar todas las apuestas de la bitácora?')) return;
+    betsList = [];
+    persistBets();
+    renderBitacora();
+  }
+
+  function exportBitacoraJson() {
+    const payload = {
+      exported_at: new Date().toISOString(),
+      base_bankroll: baseBankroll,
+      total_bets: betsList.length,
+      bets: betsList
+    };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `betags_bitacora_${Date.now()}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
+  function renderBitacora() {
+    const tbody = document.getElementById('bitacoraBody');
+    const totalPnl = betsList.reduce((acc, b) => acc + calcBetPnlDollars(b), 0);
+    const currentBankroll = baseBankroll + totalPnl;
+
+    const avgEv = betsList.length > 0
+      ? (betsList.reduce((acc, b) => acc + (Number(b.evPct) || 0), 0) / betsList.length)
+      : null;
+
+    const avgMcDd = betsList.length > 0
+      ? (betsList.reduce((acc, b) => acc + (Number(b.mcAvgDdPct) || 0), 0) / betsList.length)
+      : null;
+
+    document.getElementById('kpiCount').textContent = String(betsList.length);
+    document.getElementById('kpiAvgEv').textContent = avgEv !== null ? `${avgEv >= 0 ? '+' : ''}${avgEv.toFixed(2)}%` : '-';
+    document.getElementById('kpiAvgMcDd').textContent = avgMcDd !== null ? `${avgMcDd.toFixed(2)}%` : '-';
+
+    const pnlEl = document.getElementById('kpiPnl');
+    pnlEl.textContent = `${totalPnl >= 0 ? '+' : ''}$${totalPnl.toFixed(2)}`;
+    pnlEl.className = `kpi-value ${totalPnl >= 0 ? 'pos' : 'neg'}`;
+
+    document.getElementById('kpiBankroll').textContent = `$${currentBankroll.toFixed(2)}`;
+
+    if (betsList.length === 0) {
+      tbody.innerHTML = '<tr><td colspan="11" class="empty-state">Aún no hay apuestas en la bitácora. Haz clic en cualquier probabilidad dentro de <strong>index.html</strong> para enviar una.</td></tr>';
+      return;
+    }
+
+    tbody.innerHTML = betsList.map(b => {
+      const pnl = calcBetPnlDollars(b);
+      const stakeDollars = baseBankroll * ((Number(b.stakePct) || 2) / 100);
+      const dateShort = b.createdAt ? new Date(b.createdAt).toLocaleString('es-MX', { dateStyle: 'short', timeStyle: 'short' }) : '-';
+      const evClass = (Number(b.evPct) || 0) >= 0 ? 'pos' : 'neg';
+      const pnlClass = pnl > 0 ? 'pos' : (pnl < 0 ? 'neg' : '');
+
+      return `
+        <tr>
+          <td>${dateShort}</td>
+          <td>${b.competition || '-'}</td>
+          <td><strong>${b.matchName}</strong></td>
+          <td>${b.market}</td>
+          <td>${((Number(b.prob) || 0) * 100).toFixed(1)}% · <strong>@${Number(b.odd).toFixed(2)}</strong></td>
+          <td class="${evClass}"><strong>${(Number(b.evPct) || 0) >= 0 ? '+' : ''}${Number(b.evPct).toFixed(2)}%</strong></td>
+          <td>${Number(b.stakePct).toFixed(2)}% ($${stakeDollars.toFixed(2)})</td>
+          <td>${Number(b.mcAvgDdPct).toFixed(2)}% / ${Number(b.mcP95DdPct).toFixed(2)}%</td>
+          <td>
+            <select class="status-sel" onchange="updateBetStatus('${b.id}', this.value)">
+              <option value="Pendiente" ${b.status === 'Pendiente' ? 'selected' : ''}>Pendiente</option>
+              <option value="Ganada" ${b.status === 'Ganada' ? 'selected' : ''}>Ganada</option>
+              <option value="Perdida" ${b.status === 'Perdida' ? 'selected' : ''}>Perdida</option>
+            </select>
+          </td>
+          <td class="${pnlClass}"><strong>${b.status === 'Pendiente' ? '-' : `${pnl >= 0 ? '+' : ''}$${pnl.toFixed(2)}`}</strong></td>
+          <td><button class="danger" onclick="deleteBet('${b.id}')">✕</button></td>
+        </tr>
+      `;
+    }).join('');
+  }
+</script>
+</body>
+</html>
