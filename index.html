@@ -30,6 +30,8 @@
       background: var(--accent); color: #0f172a; border: none; padding: 8px 14px;
       border-radius: 6px; font-weight: 600; cursor: pointer; font-size: 0.85rem;
     }
+    button.secondary { background: transparent; color: var(--text); border: 1px solid var(--border); }
+    button.ok-btn { background: var(--hi); color: #0f172a; }
     button.close-btn { background: transparent; color: var(--muted); border: 1px solid var(--border); padding: 5px 10px; font-size: 0.8rem; }
     button.close-btn:hover { color: var(--text); border-color: var(--text); }
 
@@ -43,9 +45,13 @@
     tbody tr.match-row:hover { background: rgba(56, 189, 248, 0.08); }
     tbody tr.match-row.selected { background: rgba(56, 189, 248, 0.16); outline: 1px solid var(--accent); }
 
+    td.prob-cell { cursor: pointer; border-radius: 6px; transition: background 0.12s, transform 0.08s; }
+    td.prob-cell:hover { background: rgba(56, 189, 248, 0.22); outline: 1px solid var(--accent); }
+
     .prob { font-weight: 700; }
     .fair { display: block; font-size: 0.72rem; color: var(--muted); font-weight: 400; }
     .hi { color: var(--hi); }
+    .neg { color: var(--loss); }
     .empty-state { text-align: center; padding: 45px; color: var(--muted); }
 
     .audit-panel {
@@ -98,6 +104,56 @@
     .res-E { background: rgba(234, 179, 8, 0.2); color: var(--draw); }
     .res-P { background: rgba(239, 68, 68, 0.2); color: var(--loss); }
     .fallback-note { padding: 24px 16px; text-align: center; color: var(--muted); font-size: 0.83rem; }
+
+    /* Ventana emergente (Modal EV + Monte Carlo) */
+    .modal-backdrop {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: rgba(2, 6, 23, 0.78);
+      z-index: 999;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+    }
+    .modal-backdrop.open { display: flex; }
+    .modal-card {
+      background: var(--surface);
+      border: 1px solid var(--accent);
+      border-radius: 12px;
+      width: 100%;
+      max-width: 540px;
+      padding: 20px;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.6);
+    }
+    .modal-head {
+      display: flex; justify-content: space-between; align-items: flex-start; gap: 12px;
+      padding-bottom: 12px; border-bottom: 1px solid var(--border); margin-bottom: 16px;
+    }
+    .modal-title { font-size: 1.05rem; font-weight: 700; color: var(--accent); }
+    .modal-sub { font-size: 0.82rem; color: var(--muted); margin-top: 3px; }
+    .modal-form-grid {
+      display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 14px;
+    }
+    .field label {
+      display: block; font-size: 0.74rem; color: var(--muted); text-transform: uppercase;
+      margin-bottom: 5px; font-weight: 600;
+    }
+    .field input, .field select {
+      width: 100%; background: #0f172a; border: 1px solid var(--border); color: var(--text);
+      padding: 8px 10px; border-radius: 6px; font-size: 0.9rem; font-weight: 600;
+    }
+    .metrics-box {
+      display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px;
+      background: #0f172a; border: 1px solid var(--border); border-radius: 8px;
+      padding: 12px; margin-bottom: 16px;
+    }
+    .m-item .m-lbl { font-size: 0.72rem; color: var(--muted); text-transform: uppercase; }
+    .m-item .m-val { font-size: 1.05rem; font-weight: 700; margin-top: 2px; }
+    .modal-actions {
+      display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap;
+    }
+    .toast-msg { font-size: 0.8rem; color: var(--hi); font-weight: 600; }
   </style>
 </head>
 <body>
@@ -106,12 +162,13 @@
     <a href="index.html" class="active">1. Pronósticos Poisson (index.html)</a>
     <a href="proximos.html">2. Cargar Próximos (proximos.html)</a>
     <a href="data.html">3. Base Histórica PDF (data.html)</a>
+    <a href="bitacora.html">4. Bitácora de Apuestas (bitacora.html)</a>
   </nav>
 
   <div class="header-bar">
     <div>
       <h1>PROBABILIDADES POISSON GEOMÉTRICO (FT)</h1>
-      <div class="sub">Haz clic sobre cualquier partido para ver los 10 partidos más recientes (Local/Local y Visita/Visita) usados en el cálculo</div>
+      <div class="sub">Clic en una probabilidad para calcular EV y Max Drawdown (Monte Carlo) · Clic en el nombre del partido para auditar L10</div>
     </div>
     <div class="toolbar-right">
       <label class="filter-toggle">
@@ -153,11 +210,73 @@
     <div class="audit-grid" id="auditGrid"></div>
   </div>
 
+  <!-- Ventana Emergente: Cuota Bookie, Valor Esperado y Monte Carlo Max Drawdown -->
+  <div id="evModal" class="modal-backdrop" onclick="handleBackdropClick(event)">
+    <div class="modal-card">
+      <div class="modal-head">
+        <div>
+          <div class="modal-title" id="modalMatchTitle">Partido</div>
+          <div class="modal-sub" id="modalMarketSub">Mercado · Prob. Modelo · Cuota Justa</div>
+        </div>
+        <button class="close-btn" onclick="closeEvModal()">✕</button>
+      </div>
+
+      <div class="modal-form-grid">
+        <div class="field">
+          <label for="bookieOddInput">Cuota Bookie</label>
+          <input type="number" id="bookieOddInput" step="0.01" min="1.01" value="2.00" oninput="recalculateModalEvAndMc()" />
+        </div>
+        <div class="field">
+          <label for="stakePctInput">Stake (% Bankroll)</label>
+          <input type="number" id="stakePctInput" step="0.25" min="0.1" max="50" value="2.0" oninput="recalculateModalEvAndMc()" />
+        </div>
+        <div class="field">
+          <label for="mcRunsSelect">Simulaciones MC</label>
+          <select id="mcRunsSelect" onchange="recalculateModalEvAndMc()">
+            <option value="1000">1,000 × 100 bets</option>
+            <option value="2500" selected>2,500 × 100 bets</option>
+            <option value="5000">5,000 × 100 bets</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="metrics-box">
+        <div class="m-item">
+          <div class="m-lbl">Valor Esperado (EV %)</div>
+          <div class="m-val" id="modalEvPct">-</div>
+        </div>
+        <div class="m-item">
+          <div class="m-lbl">EV por Unidad ($1)</div>
+          <div class="m-val" id="modalEvUnit">-</div>
+        </div>
+        <div class="m-item">
+          <div class="m-lbl">Max Drawdown Promedio (MC)</div>
+          <div class="m-val" id="modalMcAvgDd">-</div>
+        </div>
+        <div class="m-item">
+          <div class="m-lbl">Max Drawdown P95 (Estrés MC)</div>
+          <div class="m-val" id="modalMcP95Dd">-</div>
+        </div>
+      </div>
+
+      <div class="modal-actions">
+        <div class="toast-msg" id="modalFeedback"></div>
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+          <button class="secondary" onclick="window.location.href='bitacora.html'">Ver Bitácora</button>
+          <button class="ok-btn" onclick="sendSelectionToBitacora()">Enviar a Bitácora</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
 <script>
   const UPCOMING_KEY = 'BETAGS_PROXIMOS_POISSON_V1';
+  const BITACORA_KEY = 'BETAGS_BITACORA_APUESTAS_V1';
+
   let loadedMatches = [];
   let visibleMatches = [];
   let selectedIndex = null;
+  let activeBetDraft = null;
 
   function resolveRecentGoals(rm, isHome) {
     if (!rm) return { gf: 0, ga: 0, outcome: 'E' };
@@ -344,11 +463,15 @@
     return { lambdaHome, lambdaAway, pHome, pDraw, pAway, pOver25, pUnder25, pBttsYes, pBttsNo };
   }
 
-  function fmtCell(prob) {
+  function fmtProbCell(matchIdx, marketName, prob) {
     const pct = (prob * 100).toFixed(1);
     const fairOdd = prob > 0.001 ? (1 / prob).toFixed(2) : '-';
     const cls = prob >= 0.58 ? 'prob hi' : 'prob';
-    return `<span class="${cls}">${pct}%</span><span class="fair">@${fairOdd}</span>`;
+    return `
+      <td class="prob-cell" onclick="openEvModal(event, ${matchIdx}, '${marketName.replace(/'/g, "\\'")}', ${prob})">
+        <span class="${cls}">${pct}%</span><span class="fair">@${fairOdd}</span>
+      </td>
+    `;
   }
 
   function renderPoissonTable(matches) {
@@ -373,13 +496,13 @@
             <span class="fair">${m.competition} (${m.homeSource} | ${m.awaySource})</span>
           </td>
           <td><strong>${res.lambdaHome.toFixed(2)}</strong> / <strong>${res.lambdaAway.toFixed(2)}</strong></td>
-          <td>${fmtCell(res.pHome)}</td>
-          <td>${fmtCell(res.pDraw)}</td>
-          <td>${fmtCell(res.pAway)}</td>
-          <td>${fmtCell(res.pOver25)}</td>
-          <td>${fmtCell(res.pUnder25)}</td>
-          <td>${fmtCell(res.pBttsYes)}</td>
-          <td>${fmtCell(res.pBttsNo)}</td>
+          ${fmtProbCell(idx, '1 (Local)', res.pHome)}
+          ${fmtProbCell(idx, 'X (Empate)', res.pDraw)}
+          ${fmtProbCell(idx, '2 (Visita)', res.pAway)}
+          ${fmtProbCell(idx, 'Over 2.5 FT', res.pOver25)}
+          ${fmtProbCell(idx, 'Under 2.5 FT', res.pUnder25)}
+          ${fmtProbCell(idx, 'BTTS SÍ', res.pBttsYes)}
+          ${fmtProbCell(idx, 'BTTS NO', res.pBttsNo)}
         </tr>
       `;
     }).join('');
@@ -476,6 +599,160 @@
     selectedIndex = null;
     document.getElementById('auditPanel').classList.remove('visible');
     renderPoissonTable(visibleMatches);
+  }
+
+  /* --- Ventana Emergente: EV + Monte Carlo Max Drawdown --- */
+  function openEvModal(event, matchIdx, marketName, prob) {
+    event.stopPropagation();
+    const m = visibleMatches[matchIdx];
+    if (!m) return;
+
+    const fairOdd = prob > 0.001 ? +(1 / prob).toFixed(2) : 2.00;
+    activeBetDraft = {
+      competition: m.competition,
+      time: m.time,
+      homeTeam: m.homeTeam,
+      awayTeam: m.awayTeam,
+      matchName: `${m.homeTeam} vs ${m.awayTeam}`,
+      market: marketName,
+      prob: Number(prob)
+    };
+
+    document.getElementById('modalMatchTitle').textContent = activeBetDraft.matchName;
+    document.getElementById('modalMarketSub').textContent =
+      `${marketName} · Prob. Modelo: ${(prob * 100).toFixed(1)}% · Cuota Justa: @${fairOdd.toFixed(2)}`;
+    document.getElementById('bookieOddInput').value = fairOdd.toFixed(2);
+    document.getElementById('modalFeedback').textContent = '';
+
+    recalculateModalEvAndMc();
+    document.getElementById('evModal').classList.add('open');
+  }
+
+  function closeEvModal() {
+    document.getElementById('evModal').classList.remove('open');
+    activeBetDraft = null;
+  }
+
+  function handleBackdropClick(e) {
+    if (e.target && e.target.id === 'evModal') closeEvModal();
+  }
+
+  function simulateMonteCarloMaxDrawdown(prob, odd, stakeFraction, numPaths = 2500, betsPerPath = 100) {
+    const drawdowns = [];
+    const safeStake = Math.max(0.001, Math.min(0.5, stakeFraction));
+
+    for (let p = 0; p < numPaths; p++) {
+      let bankroll = 1.0;
+      let peak = 1.0;
+      let maxDd = 0;
+
+      for (let b = 0; b < betsPerPath; b++) {
+        const betSize = bankroll * safeStake;
+        const win = Math.random() < prob;
+        if (win) {
+          bankroll += betSize * (odd - 1);
+        } else {
+          bankroll -= betSize;
+        }
+        if (bankroll <= 0.0001) {
+          bankroll = 0.0001;
+          maxDd = 1.0;
+          break;
+        }
+        if (bankroll > peak) peak = bankroll;
+        const dd = (peak - bankroll) / peak;
+        if (dd > maxDd) maxDd = dd;
+      }
+      drawdowns.push(maxDd);
+    }
+
+    drawdowns.sort((a, b) => a - b);
+    const avgDd = drawdowns.reduce((acc, v) => acc + v, 0) / drawdowns.length;
+    const p95Idx = Math.min(drawdowns.length - 1, Math.floor(drawdowns.length * 0.95));
+    const p95Dd = drawdowns[p95Idx];
+
+    return { avgDdPct: +(avgDd * 100).toFixed(2), p95DdPct: +(p95Dd * 100).toFixed(2) };
+  }
+
+  function recalculateModalEvAndMc() {
+    if (!activeBetDraft) return;
+    const odd = parseFloat(document.getElementById('bookieOddInput').value);
+    const stakePct = parseFloat(document.getElementById('stakePctInput').value);
+    const numPaths = parseInt(document.getElementById('mcRunsSelect').value, 10) || 2500;
+
+    if (!Number.isFinite(odd) || odd <= 1) {
+      document.getElementById('modalEvPct').textContent = '-';
+      document.getElementById('modalEvUnit').textContent = '-';
+      document.getElementById('modalMcAvgDd').textContent = '-';
+      document.getElementById('modalMcP95Dd').textContent = '-';
+      return;
+    }
+
+    const p = activeBetDraft.prob;
+    const evUnit = (p * odd) - 1;
+    const evPct = evUnit * 100;
+    const mc = simulateMonteCarloMaxDrawdown(p, odd, (Number.isFinite(stakePct) && stakePct > 0 ? stakePct : 2) / 100, numPaths, 100);
+
+    const evEl = document.getElementById('modalEvPct');
+    evEl.textContent = `${evPct >= 0 ? '+' : ''}${evPct.toFixed(2)}%`;
+    evEl.className = `m-val ${evPct >= 0 ? 'hi' : 'neg'}`;
+
+    const unitEl = document.getElementById('modalEvUnit');
+    unitEl.textContent = `${evUnit >= 0 ? '+' : ''}${evUnit.toFixed(3)} u`;
+    unitEl.className = `m-val ${evUnit >= 0 ? 'hi' : 'neg'}`;
+
+    const avgDdEl = document.getElementById('modalMcAvgDd');
+    avgDdEl.textContent = `${mc.avgDdPct.toFixed(2)}%`;
+    avgDdEl.className = `m-val ${mc.avgDdPct <= 15 ? 'hi' : 'neg'}`;
+
+    const p95DdEl = document.getElementById('modalMcP95Dd');
+    p95DdEl.textContent = `${mc.p95DdPct.toFixed(2)}%`;
+    p95DdEl.className = `m-val ${mc.p95DdPct <= 25 ? '' : 'neg'}`;
+
+    activeBetDraft.odd = +odd.toFixed(2);
+    activeBetDraft.stakePct = Number.isFinite(stakePct) && stakePct > 0 ? +stakePct : 2;
+    activeBetDraft.evPct = +evPct.toFixed(2);
+    activeBetDraft.evUnit = +evUnit.toFixed(4);
+    activeBetDraft.mcAvgDdPct = mc.avgDdPct;
+    activeBetDraft.mcP95DdPct = mc.p95DdPct;
+  }
+
+  function sendSelectionToBitacora() {
+    recalculateModalEvAndMc();
+    if (!activeBetDraft || !Number.isFinite(activeBetDraft.odd) || activeBetDraft.odd <= 1) return;
+
+    let currentList = [];
+    try {
+      const raw = localStorage.getItem(BITACORA_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) currentList = parsed;
+      }
+    } catch (e) {}
+
+    const newEntry = {
+      id: `bet_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+      createdAt: new Date().toISOString(),
+      competition: activeBetDraft.competition,
+      time: activeBetDraft.time,
+      homeTeam: activeBetDraft.homeTeam,
+      awayTeam: activeBetDraft.awayTeam,
+      matchName: activeBetDraft.matchName,
+      market: activeBetDraft.market,
+      prob: activeBetDraft.prob,
+      fairOdd: activeBetDraft.prob > 0.001 ? +(1 / activeBetDraft.prob).toFixed(2) : null,
+      odd: activeBetDraft.odd,
+      stakePct: activeBetDraft.stakePct,
+      evPct: activeBetDraft.evPct,
+      evUnit: activeBetDraft.evUnit,
+      mcAvgDdPct: activeBetDraft.mcAvgDdPct,
+      mcP95DdPct: activeBetDraft.mcP95DdPct,
+      status: 'Pendiente'
+    };
+
+    currentList.unshift(newEntry);
+    localStorage.setItem(BITACORA_KEY, JSON.stringify(currentList));
+    document.getElementById('modalFeedback').textContent = '✓ Enviada a bitacora.html';
   }
 </script>
 </body>
