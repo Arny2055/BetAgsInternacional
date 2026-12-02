@@ -106,7 +106,7 @@
     .res-P { background: rgba(239, 68, 68, 0.2); color: var(--loss); }
     .fallback-note { padding: 24px 16px; text-align: center; color: var(--muted); font-size: 0.83rem; }
 
-    /* Ventana emergente (Modal EV + Quarter Kelly + Monte Carlo) */
+    /* Ventana emergente (Modal EV + Quarter Kelly + Monte Carlo Max DD 10%) */
     .modal-backdrop {
       display: none;
       position: fixed;
@@ -123,7 +123,7 @@
       border: 1px solid var(--accent);
       border-radius: 12px;
       width: 100%;
-      max-width: 560px;
+      max-width: 580px;
       padding: 20px;
       box-shadow: 0 20px 50px rgba(0, 0, 0, 0.6);
     }
@@ -150,7 +150,7 @@
       padding: 12px; margin-bottom: 16px;
     }
     .m-item .m-lbl { font-size: 0.72rem; color: var(--muted); text-transform: uppercase; }
-    .m-item .m-val { font-size: 1.05rem; font-weight: 700; margin-top: 2px; }
+    .m-item .m-val { font-size: 1.02rem; font-weight: 700; margin-top: 2px; }
     .modal-actions {
       display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap;
     }
@@ -169,7 +169,7 @@
   <div class="header-bar">
     <div>
       <h1>PROBABILIDADES POISSON GEOMÉTRICO (FT)</h1>
-      <div class="sub">Clic en una probabilidad para calcular EV, Quarter Kelly y Max Drawdown (Monte Carlo) · Clic en el nombre del partido para auditar L10</div>
+      <div class="sub">Clic en una probabilidad para calcular EV, Stake ≤ 10% Max DD y Max Drawdown (Monte Carlo) · Clic en el nombre del partido para auditar L10</div>
     </div>
     <div class="toolbar-right">
       <label class="filter-toggle">
@@ -211,7 +211,7 @@
     <div class="audit-grid" id="auditGrid"></div>
   </div>
 
-  <!-- Ventana Emergente: Cuota Bookie, Valor Esperado, Quarter Kelly y Monte Carlo Max Drawdown -->
+  <!-- Ventana Emergente: Cuota Bookie, Valor Esperado, Stake Max DD 10% y Monte Carlo -->
   <div id="evModal" class="modal-backdrop" onclick="handleBackdropClick(event)">
     <div class="modal-card">
       <div class="modal-head">
@@ -225,7 +225,7 @@
       <div class="modal-form-grid">
         <div class="field">
           <label for="bookieOddInput">Cuota Bookie</label>
-          <input type="number" id="bookieOddInput" step="0.01" min="1.01" value="2.00" oninput="recalculateModalEvAndMc()" />
+          <input type="number" id="bookieOddInput" step="0.01" min="1.01" value="2.00" oninput="onBookieOddChange()" />
         </div>
         <div class="field">
           <label for="stakePctInput">Stake (% Bankroll)</label>
@@ -233,7 +233,7 @@
         </div>
         <div class="field">
           <label for="mcRunsSelect">Simulaciones MC</label>
-          <select id="mcRunsSelect" onchange="recalculateModalEvAndMc()">
+          <select id="mcRunsSelect" onchange="onBookieOddChange()">
             <option value="1000">1,000 × 100 bets</option>
             <option value="2500" selected>2,500 × 100 bets</option>
             <option value="5000">5,000 × 100 bets</option>
@@ -247,16 +247,16 @@
           <div class="m-val" id="modalEvPct">-</div>
         </div>
         <div class="m-item">
+          <div class="m-lbl">Stake Sugerido (Max DD ≤ 10%)</div>
+          <div class="m-val" id="modalSuggestedDd10Stake">-</div>
+        </div>
+        <div class="m-item">
           <div class="m-lbl">Quarter Kelly (0.25x)</div>
           <div class="m-val" id="modalQuarterKelly">-</div>
         </div>
         <div class="m-item">
-          <div class="m-lbl">Max Drawdown Promedio (MC)</div>
-          <div class="m-val" id="modalMcAvgDd">-</div>
-        </div>
-        <div class="m-item">
-          <div class="m-lbl">Max Drawdown P95 (Estrés MC)</div>
-          <div class="m-val" id="modalMcP95Dd">-</div>
+          <div class="m-lbl">Max Drawdown MC (Avg / P95)</div>
+          <div class="m-val" id="modalMcDdSummary">-</div>
         </div>
       </div>
 
@@ -279,6 +279,7 @@
   let selectedIndex = null;
   let activeBetDraft = null;
   let currentSuggestedQuarterKellyPct = 0;
+  let currentSuggestedDd10StakePct = 1.0;
 
   function resolveRecentGoals(rm, isHome) {
     if (!rm) return { gf: 0, ga: 0, outcome: 'E' };
@@ -603,7 +604,7 @@
     renderPoissonTable(visibleMatches);
   }
 
-  /* --- Ventana Emergente: EV + Quarter Kelly + Monte Carlo Max Drawdown --- */
+  /* --- Ventana Emergente: EV + Quarter Kelly + Stake Max DD 10% + Monte Carlo --- */
   function openEvModal(event, matchIdx, marketName, prob) {
     event.stopPropagation();
     const m = visibleMatches[matchIdx];
@@ -626,7 +627,7 @@
     document.getElementById('bookieOddInput').value = fairOdd.toFixed(2);
     document.getElementById('modalFeedback').textContent = '';
 
-    recalculateModalEvAndMc();
+    onBookieOddChange(true);
     document.getElementById('evModal').classList.add('open');
   }
 
@@ -647,18 +648,12 @@
     return +(quarterKelly * 100).toFixed(2);
   }
 
-  function applyQuarterKellyToStake() {
-    if (!Number.isFinite(currentSuggestedQuarterKellyPct)) return;
-    const appliedVal = Math.max(0.1, currentSuggestedQuarterKellyPct);
-    document.getElementById('stakePctInput').value = appliedVal.toFixed(2);
-    recalculateModalEvAndMc();
-  }
-
   function simulateMonteCarloMaxDrawdown(prob, odd, stakeFraction, numPaths = 2500, betsPerPath = 100) {
     const drawdowns = [];
     const safeStake = Math.max(0.001, Math.min(0.5, stakeFraction));
+    const paths = Math.min(numPaths, 1200);
 
-    for (let p = 0; p < numPaths; p++) {
+    for (let p = 0; p < paths; p++) {
       let bankroll = 1.0;
       let peak = 1.0;
       let maxDd = 0;
@@ -691,6 +686,62 @@
     return { avgDdPct: +(avgDd * 100).toFixed(2), p95DdPct: +(p95Dd * 100).toFixed(2) };
   }
 
+  /**
+   * Busca el stake (% bankroll) más alto cuyo Max Drawdown promedio simulado en Monte Carlo sea <= targetDdPct (10%)
+   */
+  function findStakeForTargetDrawdown(prob, odd, targetDdPct = 10, numPaths = 1000) {
+    let bestStakePct = 0.25;
+    const fastPaths = Math.min(600, Math.max(400, Math.floor(numPaths / 3)));
+
+    for (let pct = 0.25; pct <= 20.0; pct += 0.25) {
+      const mc = simulateMonteCarloMaxDrawdown(prob, odd, pct / 100, fastPaths, 100);
+      if (mc.avgDdPct <= targetDdPct) {
+        bestStakePct = pct;
+      } else {
+        break;
+      }
+    }
+
+    // Refinamiento fino alrededor de bestStakePct
+    const startFine = Math.max(0.1, +(bestStakePct - 0.25).toFixed(2));
+    const endFine = +(bestStakePct + 0.5).toFixed(2);
+    for (let pct = startFine; pct <= endFine; pct = +(pct + 0.1).toFixed(2)) {
+      const mc = simulateMonteCarloMaxDrawdown(prob, odd, pct / 100, fastPaths, 100);
+      if (mc.avgDdPct <= targetDdPct) {
+        bestStakePct = pct;
+      }
+    }
+
+    return +bestStakePct.toFixed(2);
+  }
+
+  function onBookieOddChange(autoFillStake = false) {
+    if (!activeBetDraft) return;
+    const odd = parseFloat(document.getElementById('bookieOddInput').value);
+    const numPaths = parseInt(document.getElementById('mcRunsSelect').value, 10) || 2500;
+
+    if (Number.isFinite(odd) && odd > 1) {
+      currentSuggestedDd10StakePct = findStakeForTargetDrawdown(activeBetDraft.prob, odd, 10, numPaths);
+      if (autoFillStake) {
+        document.getElementById('stakePctInput').value = currentSuggestedDd10StakePct.toFixed(2);
+      }
+    }
+    recalculateModalEvAndMc();
+  }
+
+  function applySuggestedDd10Stake() {
+    if (!Number.isFinite(currentSuggestedDd10StakePct)) return;
+    document.getElementById('stakePctInput').value = currentSuggestedDd10StakePct.toFixed(2);
+    recalculateModalEvAndMc();
+  }
+
+  function applyQuarterKellyToStake() {
+    if (!Number.isFinite(currentSuggestedQuarterKellyPct)) return;
+    const appliedVal = Math.max(0.1, currentSuggestedQuarterKellyPct);
+    document.getElementById('stakePctInput').value = appliedVal.toFixed(2);
+    recalculateModalEvAndMc();
+  }
+
   function recalculateModalEvAndMc() {
     if (!activeBetDraft) return;
     const odd = parseFloat(document.getElementById('bookieOddInput').value);
@@ -699,9 +750,9 @@
 
     if (!Number.isFinite(odd) || odd <= 1) {
       document.getElementById('modalEvPct').textContent = '-';
+      document.getElementById('modalSuggestedDd10Stake').textContent = '-';
       document.getElementById('modalQuarterKelly').textContent = '-';
-      document.getElementById('modalMcAvgDd').textContent = '-';
-      document.getElementById('modalMcP95Dd').textContent = '-';
+      document.getElementById('modalMcDdSummary').textContent = '-';
       return;
     }
 
@@ -717,23 +768,24 @@
     evEl.textContent = `${evPct >= 0 ? '+' : ''}${evPct.toFixed(2)}% (${evUnit >= 0 ? '+' : ''}${evUnit.toFixed(2)}u)`;
     evEl.className = `m-val ${evPct >= 0 ? 'hi' : 'neg'}`;
 
+    const dd10El = document.getElementById('modalSuggestedDd10Stake');
+    dd10El.innerHTML = `<span class="hi">${currentSuggestedDd10StakePct.toFixed(2)}%</span>` +
+      `<button type="button" class="mini-apply" onclick="applySuggestedDd10Stake()">Aplicar</button>`;
+
     const qkEl = document.getElementById('modalQuarterKelly');
     qkEl.innerHTML = `<span class="${qKellyPct > 0 ? 'hi' : ''}">${qKellyPct.toFixed(2)}%</span>` +
       (qKellyPct > 0 ? `<button type="button" class="mini-apply" onclick="applyQuarterKellyToStake()">Usar</button>` : '');
 
-    const avgDdEl = document.getElementById('modalMcAvgDd');
-    avgDdEl.textContent = `${mc.avgDdPct.toFixed(2)}%`;
-    avgDdEl.className = `m-val ${mc.avgDdPct <= 15 ? 'hi' : 'neg'}`;
-
-    const p95DdEl = document.getElementById('modalMcP95Dd');
-    p95DdEl.textContent = `${mc.p95DdPct.toFixed(2)}%`;
-    p95DdEl.className = `m-val ${mc.p95DdPct <= 25 ? '' : 'neg'}`;
+    const ddSumEl = document.getElementById('modalMcDdSummary');
+    ddSumEl.textContent = `${mc.avgDdPct.toFixed(2)}% / ${mc.p95DdPct.toFixed(2)}%`;
+    ddSumEl.className = `m-val ${mc.avgDdPct <= 10 ? 'hi' : 'neg'}`;
 
     activeBetDraft.odd = +odd.toFixed(2);
     activeBetDraft.stakePct = Number.isFinite(stakePct) && stakePct > 0 ? +stakePct : 2;
     activeBetDraft.evPct = +evPct.toFixed(2);
     activeBetDraft.evUnit = +evUnit.toFixed(4);
     activeBetDraft.quarterKellyPct = qKellyPct;
+    activeBetDraft.suggestedDd10StakePct = currentSuggestedDd10StakePct;
     activeBetDraft.mcAvgDdPct = mc.avgDdPct;
     activeBetDraft.mcP95DdPct = mc.p95DdPct;
   }
@@ -767,6 +819,7 @@
       evPct: activeBetDraft.evPct,
       evUnit: activeBetDraft.evUnit,
       quarterKellyPct: activeBetDraft.quarterKellyPct,
+      suggestedDd10StakePct: activeBetDraft.suggestedDd10StakePct,
       mcAvgDdPct: activeBetDraft.mcAvgDdPct,
       mcP95DdPct: activeBetDraft.mcP95DdPct,
       status: 'Pendiente'
