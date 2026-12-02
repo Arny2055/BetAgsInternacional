@@ -3,15 +3,15 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>BETAGS - Bitácora de Apuestas (bitacora.html)</title>
+  <title>BETAGS - Bitácora y Máquina de Estrategias (bitacora.html)</title>
   <style>
     :root {
-      --bg: #0f172a; --surface: #1e293b; --border: #334155;
+      --bg: #0f172a; --surface: #1e293b; --surface-alt: #162032; --border: #334155;
       --text: #f8fafc; --muted: #94a3b8; --accent: #38bdf8;
-      --win: #22c55e; --loss: #ef4444; --pend: #eab308;
+      --win: #22c55e; --loss: #ef4444; --pend: #eab308; --purple: #a78bfa;
     }
     * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, sans-serif; }
-    body { background: var(--bg); color: var(--text); padding: 20px; max-width: 1320px; margin: 0 auto; }
+    body { background: var(--bg); color: var(--text); padding: 20px; max-width: 1360px; margin: 0 auto; }
     .nav { display: flex; gap: 10px; margin-bottom: 16px; flex-wrap: wrap; }
     .nav a { color: var(--muted); text-decoration: none; padding: 8px 14px; border-radius: 6px; border: 1px solid var(--border); font-size: 0.88rem; font-weight: 600; }
     .nav a.active { background: var(--accent); color: #0f172a; border-color: var(--accent); }
@@ -20,6 +20,7 @@
       background: var(--surface); padding: 16px 20px; border-radius: 10px; border: 1px solid var(--border); margin-bottom: 16px;
     }
     h1 { font-size: 1.1rem; font-weight: 700; }
+    h2 { font-size: 0.98rem; font-weight: 700; color: var(--accent); }
     .sub { font-size: 0.82rem; color: var(--muted); margin-top: 3px; }
     .actions { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
     button {
@@ -27,6 +28,8 @@
       border-radius: 6px; font-weight: 600; cursor: pointer; font-size: 0.85rem;
     }
     button.secondary { background: transparent; color: var(--text); border: 1px solid var(--border); }
+    button.ok-btn { background: var(--win); color: #0f172a; }
+    button.purple-btn { background: var(--purple); color: #0f172a; }
     button.danger { background: transparent; color: var(--loss); border: 1px solid rgba(239, 68, 68, 0.45); }
     .bankroll-input {
       width: 125px; background: #0f172a; border: 1px solid var(--border); color: var(--text);
@@ -39,8 +42,49 @@
     .kpi-value { font-size: 1.25rem; font-weight: 700; }
     .pos { color: var(--win); }
     .neg { color: var(--loss); }
+    .warn { color: var(--pend); }
 
-    .table-wrap { background: var(--surface); border-radius: 8px; border: 1px solid var(--border); overflow-x: auto; }
+    /* Máquina Generadora de Estrategias */
+    .engine-panel {
+      background: var(--surface); border: 1px solid var(--border); border-radius: 10px;
+      padding: 18px 20px; margin-bottom: 20px;
+    }
+    .engine-top {
+      display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;
+      padding-bottom: 12px; border-bottom: 1px solid var(--border); margin-bottom: 14px;
+    }
+    .builder-grid {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(165px, 1fr)); gap: 10px;
+      background: var(--surface-alt); border: 1px solid var(--border); border-radius: 8px;
+      padding: 12px; margin-bottom: 14px; align-items: end;
+    }
+    .field label {
+      display: block; font-size: 0.72rem; color: var(--muted); text-transform: uppercase;
+      margin-bottom: 4px; font-weight: 600;
+    }
+    .field input, .field select {
+      width: 100%; background: #0f172a; border: 1px solid var(--border); color: var(--text);
+      padding: 7px 9px; border-radius: 6px; font-size: 0.84rem;
+    }
+    .sim-summary {
+      display: flex; flex-wrap: wrap; gap: 16px; justify-content: space-between; align-items: center;
+      background: #0f172a; border: 1px solid rgba(56, 189, 248, 0.35); border-radius: 8px;
+      padding: 10px 14px; margin-bottom: 14px; font-size: 0.84rem;
+    }
+    .pill-tag {
+      display: inline-block; font-size: 0.72rem; padding: 2px 7px; border-radius: 4px; font-weight: 700;
+      background: rgba(167, 139, 250, 0.18); color: var(--purple);
+    }
+    .saved-strats {
+      display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px;
+    }
+    .strat-chip {
+      background: #0f172a; border: 1px solid var(--border); border-radius: 6px;
+      padding: 6px 10px; font-size: 0.78rem; display: flex; align-items: center; gap: 8px;
+    }
+    .strat-chip button { padding: 2px 6px; font-size: 0.7rem; }
+
+    .table-wrap { background: var(--surface); border-radius: 8px; border: 1px solid var(--border); overflow-x: auto; margin-bottom: 20px; }
     table { width: 100%; border-collapse: collapse; font-size: 0.84rem; }
     th, td { padding: 10px 12px; text-align: left; border-bottom: 1px solid var(--border); white-space: nowrap; }
     th { background: rgba(15, 23, 42, 0.65); color: var(--muted); font-weight: 600; font-size: 0.75rem; text-transform: uppercase; }
@@ -48,7 +92,7 @@
       background: #0f172a; border: 1px solid var(--border); color: var(--text);
       padding: 5px 8px; border-radius: 5px; font-size: 0.8rem; font-weight: 600;
     }
-    .empty-state { text-align: center; padding: 40px; color: var(--muted); }
+    .empty-state { text-align: center; padding: 34px; color: var(--muted); }
   </style>
 </head>
 <body>
@@ -57,13 +101,13 @@
     <a href="index.html">1. Pronósticos Poisson (index.html)</a>
     <a href="proximos.html">2. Cargar Próximos (proximos.html)</a>
     <a href="data.html">3. Base Histórica PDF (data.html)</a>
-    <a href="bitacora.html" class="active">4. Bitácora de Apuestas (bitacora.html)</a>
+    <a href="bitacora.html" class="active">4. Bitácora y Estrategias (bitacora.html)</a>
   </nav>
 
   <div class="header-bar">
     <div>
-      <h1>BITÁCORA DE APUESTAS Y CONTROL DE RIESGO</h1>
-      <div class="sub">Apuestas enviadas desde index.html con EV estimado y simulación Monte Carlo de Max Drawdown</div>
+      <h1>BITÁCORA DE APUESTAS Y MÁQUINA DE ESTRATEGIAS</h1>
+      <div class="sub">Convierte tus apuestas guardadas en reglas medibles por EV, Yield real, Win Rate y Max Drawdown</div>
     </div>
     <div class="actions">
       <label style="font-size:0.82rem; color:var(--muted);">Bankroll Base ($):
@@ -82,6 +126,79 @@
     <div class="kpi-card"><div class="kpi-label">Bankroll Actual ($)</div><div class="kpi-value" id="kpiBankroll">$1000.00</div></div>
   </div>
 
+  <!-- Máquina Generadora de Estrategias -->
+  <div class="engine-panel">
+    <div class="engine-top">
+      <div>
+        <h2>MÁQUINA GENERADORA DE ESTRATEGIAS</h2>
+        <div class="sub">Evalúa combinaciones de reglas sobre tus apuestas guardadas y detecta patrones de mayor Yield y EV</div>
+      </div>
+      <div class="actions">
+        <button class="purple-btn" onclick="saveCurrentRuleAsStrategy()">+ Guardar Regla como Estrategia</button>
+        <button class="secondary" onclick="exportStrategiesJson()">Exportar Estrategias (.json)</button>
+      </div>
+    </div>
+
+    <div class="builder-grid">
+      <div class="field">
+        <label for="ruleMarket">Mercado</label>
+        <select id="ruleMarket" onchange="runStrategyEngine()">
+          <option value="ALL">Todos los mercados</option>
+        </select>
+      </div>
+      <div class="field">
+        <label for="ruleLeague">Liga</label>
+        <select id="ruleLeague" onchange="runStrategyEngine()">
+          <option value="ALL">Todas las ligas</option>
+        </select>
+      </div>
+      <div class="field">
+        <label for="ruleMinOdd">Cuota Mín.</label>
+        <input type="number" id="ruleMinOdd" step="0.05" min="1.01" value="1.01" oninput="runStrategyEngine()" />
+      </div>
+      <div class="field">
+        <label for="ruleMaxOdd">Cuota Máx.</label>
+        <input type="number" id="ruleMaxOdd" step="0.05" min="1.01" value="10.00" oninput="runStrategyEngine()" />
+      </div>
+      <div class="field">
+        <label for="ruleMinEv">EV Mín. (%)</label>
+        <input type="number" id="ruleMinEv" step="0.5" value="0" oninput="runStrategyEngine()" />
+      </div>
+      <div class="field">
+        <label for="ruleMaxDd">Max DD MC Máx. (%)</label>
+        <input type="number" id="ruleMaxDd" step="1" min="1" max="100" value="15" oninput="runStrategyEngine()" />
+      </div>
+    </div>
+
+    <div class="sim-summary" id="ruleSimulationSummary">
+      <span><strong>Regla activa:</strong> Sin apuestas filtradas aún.</span>
+      <span><strong>Muestra:</strong> 0 · <strong>Win Rate:</strong> - · <strong>Yield:</strong> - · <strong>P&amp;L:</strong> $0.00</span>
+    </div>
+
+    <div class="table-wrap" style="margin-bottom:10px;">
+      <table>
+        <thead>
+          <tr>
+            <th>Estrategia Auto-Detectada</th>
+            <th>Tipo</th>
+            <th>Bets (G/P)</th>
+            <th>Win Rate</th>
+            <th>EV Prom.</th>
+            <th>Yield Real</th>
+            <th>P&amp;L ($)</th>
+            <th>Acción</th>
+          </tr>
+        </thead>
+        <tbody id="discoveredStrategiesBody">
+          <tr><td colspan="8" class="empty-state">Registra apuestas en la bitácora para que la máquina genere estrategias automáticamente.</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div id="savedStrategiesContainer" class="saved-strats"></div>
+  </div>
+
+  <!-- Registro de Apuestas -->
   <div class="table-wrap">
     <table>
       <thead>
@@ -108,7 +225,10 @@
 <script>
   const BITACORA_KEY = 'BETAGS_BITACORA_APUESTAS_V1';
   const BANKROLL_KEY = 'BETAGS_BITACORA_BANKROLL_V1';
+  const STRATEGIES_KEY = 'BETAGS_ESTRATEGIAS_GENERADAS_V1';
+
   let betsList = [];
+  let savedStrategies = [];
   let baseBankroll = 1000;
 
   window.addEventListener('DOMContentLoaded', () => {
@@ -126,8 +246,45 @@
       }
     } catch (e) {}
 
+    try {
+      const rawStrats = localStorage.getItem(STRATEGIES_KEY);
+      if (rawStrats) {
+        const parsedStrats = JSON.parse(rawStrats);
+        if (Array.isArray(parsedStrats)) savedStrategies = parsedStrats;
+      }
+    } catch (e) {}
+
+    populateRuleSelectors();
     renderBitacora();
+    runStrategyEngine();
+    renderSavedStrategies();
   });
+
+  function populateRuleSelectors() {
+    const marketSel = document.getElementById('ruleMarket');
+    const leagueSel = document.getElementById('ruleLeague');
+    const prevMarket = marketSel.value;
+    const prevLeague = leagueSel.value;
+
+    const markets = Array.from(new Set(betsList.map(b => b.market).filter(Boolean))).sort();
+    const leagues = Array.from(new Set(betsList.map(b => b.competition).filter(Boolean))).sort();
+
+    marketSel.innerHTML = '<option value="ALL">Todos los mercados</option>' +
+      markets.map(m => `<option value="${escapeAttr(m)}">${escapeHtml(m)}</option>`).join('');
+    leagueSel.innerHTML = '<option value="ALL">Todas las ligas</option>' +
+      leagues.map(l => `<option value="${escapeAttr(l)}">${escapeHtml(l)}</option>`).join('');
+
+    if (markets.includes(prevMarket)) marketSel.value = prevMarket;
+    if (leagues.includes(prevLeague)) leagueSel.value = prevLeague;
+  }
+
+  function escapeHtml(str) {
+    return String(str || '').replace(/[&<>"']/g, s => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[s]));
+  }
+
+  function escapeAttr(str) {
+    return String(str || '').replace(/"/g, '&quot;');
+  }
 
   function saveBankrollAndRender() {
     const val = parseFloat(document.getElementById('bankrollInput').value);
@@ -135,11 +292,13 @@
       baseBankroll = val;
       localStorage.setItem(BANKROLL_KEY, String(baseBankroll));
       renderBitacora();
+      runStrategyEngine();
     }
   }
 
   function persistBets() {
     localStorage.setItem(BITACORA_KEY, JSON.stringify(betsList));
+    populateRuleSelectors();
   }
 
   function calcBetPnlDollars(bet) {
@@ -149,16 +308,253 @@
     return 0;
   }
 
+  function calcBetStakeDollars(bet) {
+    return baseBankroll * ((Number(bet.stakePct) || 2) / 100);
+  }
+
+  function computeCohortMetrics(list) {
+    const total = list.length;
+    const wins = list.filter(b => b.status === 'Ganada').length;
+    const losses = list.filter(b => b.status === 'Perdida').length;
+    const settled = wins + losses;
+    const winRate = settled > 0 ? (wins / settled) * 100 : null;
+    const avgEv = total > 0 ? list.reduce((acc, b) => acc + (Number(b.evPct) || 0), 0) / total : null;
+    const totalPnl = list.reduce((acc, b) => acc + calcBetPnlDollars(b), 0);
+    const settledStake = list
+      .filter(b => b.status === 'Ganada' || b.status === 'Perdida')
+      .reduce((acc, b) => acc + calcBetStakeDollars(b), 0);
+    const yieldPct = settledStake > 0 ? (totalPnl / settledStake) * 100 : null;
+
+    return { total, wins, losses, settled, winRate, avgEv, totalPnl, yieldPct };
+  }
+
+  function getRuleConfigFromUI() {
+    return {
+      market: document.getElementById('ruleMarket').value,
+      league: document.getElementById('ruleLeague').value,
+      minOdd: parseFloat(document.getElementById('ruleMinOdd').value) || 1.01,
+      maxOdd: parseFloat(document.getElementById('ruleMaxOdd').value) || 999,
+      minEv: parseFloat(document.getElementById('ruleMinEv').value),
+      maxDd: parseFloat(document.getElementById('ruleMaxDd').value) || 100
+    };
+  }
+
+  function filterBetsByRule(rule) {
+    const minEvVal = Number.isFinite(rule.minEv) ? rule.minEv : -999;
+    return betsList.filter(b => {
+      const odd = Number(b.odd) || 0;
+      const ev = Number(b.evPct) || 0;
+      const dd = Number(b.mcAvgDdPct) || 0;
+      if (rule.market && rule.market !== 'ALL' && b.market !== rule.market) return false;
+      if (rule.league && rule.league !== 'ALL' && b.competition !== rule.league) return false;
+      if (odd < rule.minOdd || odd > rule.maxOdd) return false;
+      if (ev < minEvVal) return false;
+      if (dd > rule.maxDd) return false;
+      return true;
+    });
+  }
+
+  function getOddBucketLabel(odd) {
+    if (odd < 1.66) return 'Cuota @1.01–1.65';
+    if (odd <= 2.10) return 'Cuota @1.66–2.10';
+    if (odd <= 2.80) return 'Cuota @2.11–2.80';
+    return 'Cuota @2.81+';
+  }
+
+  function discoverStrategiesFromBets() {
+    if (betsList.length === 0) return [];
+
+    const groups = new Map();
+    const addToGroup = (key, name, type, ruleObj, bet) => {
+      if (!groups.has(key)) {
+        groups.set(key, { key, name, type, rule: ruleObj, items: [] });
+      }
+      groups.get(key).items.push(bet);
+    };
+
+    for (const b of betsList) {
+      const odd = Number(b.odd) || 1.5;
+      const bucket = getOddBucketLabel(odd);
+
+      if (b.market) {
+        addToGroup(`mkt:${b.market}`, `Mercado: ${b.market}`, 'Mercado', {
+          market: b.market, league: 'ALL', minOdd: 1.01, maxOdd: 999, minEv: -999, maxDd: 100
+        }, b);
+      }
+      if (b.competition && b.market) {
+        addToGroup(`lm:${b.competition}|${b.market}`, `${b.competition} · ${b.market}`, 'Liga + Mercado', {
+          market: b.market, league: b.competition, minOdd: 1.01, maxOdd: 999, minEv: -999, maxDd: 100
+        }, b);
+      }
+      addToGroup(`odd:${bucket}`, `Rango ${bucket}`, 'Cuota', {
+        market: 'ALL', league: 'ALL',
+        minOdd: odd < 1.66 ? 1.01 : (odd <= 2.10 ? 1.66 : (odd <= 2.80 ? 2.11 : 2.81)),
+        maxOdd: odd < 1.66 ? 1.65 : (odd <= 2.10 ? 2.10 : (odd <= 2.80 ? 2.80 : 999)),
+        minEv: -999, maxDd: 100
+      }, b);
+
+      if ((Number(b.evPct) || 0) >= 3) {
+        addToGroup('ev3:plus', 'Value Play EV ≥ +3.0%', 'Valor (EV)', {
+          market: 'ALL', league: 'ALL', minOdd: 1.01, maxOdd: 999, minEv: 3, maxDd: 100
+        }, b);
+      }
+    }
+
+    const candidates = Array.from(groups.values()).map(g => {
+      const m = computeCohortMetrics(g.items);
+      const yVal = m.yieldPct !== null ? m.yieldPct : (m.avgEv || 0);
+      const sampleBoost = Math.min(1.5, Math.sqrt(g.items.length / 3));
+      const score = +(yVal * sampleBoost).toFixed(2);
+      return { ...g, metrics: m, score };
+    });
+
+    return candidates.sort((a, b) => b.score - a.score).slice(0, 12);
+  }
+
+  function applyStrategyRuleToBuilder(rule) {
+    document.getElementById('ruleMarket').value = rule.market || 'ALL';
+    document.getElementById('ruleLeague').value = rule.league || 'ALL';
+    document.getElementById('ruleMinOdd').value = rule.minOdd ?? 1.01;
+    document.getElementById('ruleMaxOdd').value = rule.maxOdd ?? 10;
+    document.getElementById('ruleMinEv').value = rule.minEv ?? 0;
+    document.getElementById('ruleMaxDd').value = rule.maxDd ?? 15;
+    runStrategyEngine();
+  }
+
+  function runStrategyEngine() {
+    const rule = getRuleConfigFromUI();
+    const filtered = filterBetsByRule(rule);
+    const m = computeCohortMetrics(filtered);
+
+    const summaryEl = document.getElementById('ruleSimulationSummary');
+    const pnlCls = m.totalPnl >= 0 ? 'pos' : 'neg';
+    const yieldText = m.yieldPct !== null ? `${m.yieldPct >= 0 ? '+' : ''}${m.yieldPct.toFixed(2)}%` : 'Sin resolver';
+    const wrText = m.winRate !== null ? `${m.winRate.toFixed(1)}%` : '-';
+    const evText = m.avgEv !== null ? `${m.avgEv >= 0 ? '+' : ''}${m.avgEv.toFixed(2)}%` : '-';
+
+    summaryEl.innerHTML = `
+      <div><strong>Filtro:</strong> ${escapeHtml(rule.market)} · ${escapeHtml(rule.league)} · Cuota [${rule.minOdd}–${rule.maxOdd}] · EV ≥ ${rule.minEv}% · DD ≤ ${rule.maxDd}%</div>
+      <div>
+        <strong>Muestra:</strong> ${m.total} (${m.wins}G/${m.losses}P) ·
+        <strong>WR:</strong> ${wrText} ·
+        <strong>EV:</strong> ${evText} ·
+        <strong>Yield:</strong> <span class="${(m.yieldPct || 0) >= 0 ? 'pos' : 'neg'}">${yieldText}</span> ·
+        <strong>P&amp;L:</strong> <span class="${pnlCls}">${m.totalPnl >= 0 ? '+' : ''}$${m.totalPnl.toFixed(2)}</span>
+      </div>
+    `;
+
+    const discBody = document.getElementById('discoveredStrategiesBody');
+    const discovered = discoverStrategiesFromBets();
+    if (discovered.length === 0) {
+      discBody.innerHTML = '<tr><td colspan="8" class="empty-state">Registra apuestas en la bitácora para que la máquina genere estrategias automáticamente.</td></tr>';
+      return;
+    }
+
+    window.__discoveredStrategiesCache = discovered;
+    discBody.innerHTML = discovered.map((d, idx) => {
+      const mt = d.metrics;
+      const yCls = (mt.yieldPct ?? mt.avgEv ?? 0) >= 0 ? 'pos' : 'neg';
+      const pCls = mt.totalPnl >= 0 ? 'pos' : 'neg';
+      return `
+        <tr>
+          <td><strong>${escapeHtml(d.name)}</strong></td>
+          <td><span class="pill-tag">${escapeHtml(d.type)}</span></td>
+          <td>${mt.total} (${mt.wins}/${mt.losses})</td>
+          <td>${mt.winRate !== null ? `${mt.winRate.toFixed(1)}%` : '-'}</td>
+          <td>${mt.avgEv !== null ? `${mt.avgEv >= 0 ? '+' : ''}${mt.avgEv.toFixed(2)}%` : '-'}</td>
+          <td class="${yCls}"><strong>${mt.yieldPct !== null ? `${mt.yieldPct >= 0 ? '+' : ''}${mt.yieldPct.toFixed(2)}%` : '-'}</strong></td>
+          <td class="${pCls}"><strong>${mt.totalPnl >= 0 ? '+' : ''}$${mt.totalPnl.toFixed(2)}</strong></td>
+          <td><button type="button" class="secondary" onclick="useDiscoveredStrategy(${idx})">Probar / Guardar</button></td>
+        </tr>
+      `;
+    }).join('');
+  }
+
+  function useDiscoveredStrategy(idx) {
+    const item = (window.__discoveredStrategiesCache || [])[idx];
+    if (!item) return;
+    applyStrategyRuleToBuilder(item.rule);
+    saveCurrentRuleAsStrategy(item.name);
+  }
+
+  function saveCurrentRuleAsStrategy(customName = '') {
+    const rule = getRuleConfigFromUI();
+    const filtered = filterBetsByRule(rule);
+    const m = computeCohortMetrics(filtered);
+    const autoName = customName || `${rule.market === 'ALL' ? 'Multi-Mercado' : rule.market} (${rule.league === 'ALL' ? 'Global' : rule.league}) EV≥${rule.minEv}%`;
+
+    const stratObj = {
+      id: `strat_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      createdAt: new Date().toISOString(),
+      name: autoName,
+      rule,
+      snapshot: {
+        sample: m.total,
+        winRate: m.winRate,
+        avgEv: m.avgEv,
+        yieldPct: m.yieldPct,
+        pnl: +m.totalPnl.toFixed(2)
+      }
+    };
+
+    savedStrategies.unshift(stratObj);
+    localStorage.setItem(STRATEGIES_KEY, JSON.stringify(savedStrategies));
+    renderSavedStrategies();
+  }
+
+  function deleteSavedStrategy(id) {
+    savedStrategies = savedStrategies.filter(s => s.id !== id);
+    localStorage.setItem(STRATEGIES_KEY, JSON.stringify(savedStrategies));
+    renderSavedStrategies();
+  }
+
+  function renderSavedStrategies() {
+    const box = document.getElementById('savedStrategiesContainer');
+    if (savedStrategies.length === 0) {
+      box.innerHTML = '';
+      return;
+    }
+    box.innerHTML = savedStrategies.map(s => {
+      const yStr = s.snapshot?.yieldPct !== null && s.snapshot?.yieldPct !== undefined
+        ? `Yield ${s.snapshot.yieldPct >= 0 ? '+' : ''}${s.snapshot.yieldPct.toFixed(1)}%`
+        : `EV ${(s.snapshot?.avgEv || 0) >= 0 ? '+' : ''}${(s.snapshot?.avgEv || 0).toFixed(1)}%`;
+      return `
+        <div class="strat-chip">
+          <span><strong>${escapeHtml(s.name)}</strong> · ${yStr} (${s.snapshot?.sample || 0} bets)</span>
+          <button type="button" class="secondary" onclick='applyStrategyRuleToBuilder(${JSON.stringify(s.rule)})'>Cargar</button>
+          <button type="button" class="danger" onclick="deleteSavedStrategy('${s.id}')">✕</button>
+        </div>
+      `;
+    }).join('');
+  }
+
+  function exportStrategiesJson() {
+    const payload = {
+      exported_at: new Date().toISOString(),
+      total_strategies: savedStrategies.length,
+      strategies: savedStrategies
+    };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `betags_estrategias_${Date.now()}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
   function updateBetStatus(id, newStatus) {
     betsList = betsList.map(b => b.id === id ? { ...b, status: newStatus } : b);
     persistBets();
     renderBitacora();
+    runStrategyEngine();
   }
 
   function deleteBet(id) {
     betsList = betsList.filter(b => b.id !== id);
     persistBets();
     renderBitacora();
+    runStrategyEngine();
   }
 
   function clearBitacora() {
@@ -166,6 +562,7 @@
     betsList = [];
     persistBets();
     renderBitacora();
+    runStrategyEngine();
   }
 
   function exportBitacoraJson() {
@@ -214,7 +611,7 @@
 
     tbody.innerHTML = betsList.map(b => {
       const pnl = calcBetPnlDollars(b);
-      const stakeDollars = baseBankroll * ((Number(b.stakePct) || 2) / 100);
+      const stakeDollars = calcBetStakeDollars(b);
       const dateShort = b.createdAt ? new Date(b.createdAt).toLocaleString('es-MX', { dateStyle: 'short', timeStyle: 'short' }) : '-';
       const evClass = (Number(b.evPct) || 0) >= 0 ? 'pos' : 'neg';
       const pnlClass = pnl > 0 ? 'pos' : (pnl < 0 ? 'neg' : '');
@@ -222,9 +619,9 @@
       return `
         <tr>
           <td>${dateShort}</td>
-          <td>${b.competition || '-'}</td>
-          <td><strong>${b.matchName}</strong></td>
-          <td>${b.market}</td>
+          <td>${escapeHtml(b.competition || '-')}</td>
+          <td><strong>${escapeHtml(b.matchName)}</strong></td>
+          <td>${escapeHtml(b.market)}</td>
           <td>${((Number(b.prob) || 0) * 100).toFixed(1)}% · <strong>@${Number(b.odd).toFixed(2)}</strong></td>
           <td class="${evClass}"><strong>${(Number(b.evPct) || 0) >= 0 ? '+' : ''}${Number(b.evPct).toFixed(2)}%</strong></td>
           <td>${Number(b.stakePct).toFixed(2)}% ($${stakeDollars.toFixed(2)})</td>
