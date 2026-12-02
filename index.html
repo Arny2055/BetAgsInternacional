@@ -3,122 +3,61 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>BETAGS - Pronósticos Poisson Geométrico (index.html)</title>
+  <title>BETAGS - Próximos Partidos y Promedios L10 (proximos.html)</title>
   <style>
     :root {
-      --bg: #0f172a; --surface: #1e293b; --surface-alt: #162032; --border: #334155;
+      --bg: #0f172a; --surface: #1e293b; --border: #334155;
       --text: #f8fafc; --muted: #94a3b8; --accent: #38bdf8;
-      --hi: #22c55e; --loss: #ef4444; --draw: #eab308;
+      --ok: #22c55e; --warn: #f59e0b;
     }
     * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, sans-serif; }
-    body { background: var(--bg); color: var(--text); padding: 20px; max-width: 1320px; margin: 0 auto; }
+    body { background: var(--bg); color: var(--text); padding: 20px; max-width: 1280px; margin: 0 auto; }
     .nav { display: flex; gap: 10px; margin-bottom: 16px; flex-wrap: wrap; }
     .nav a { color: var(--muted); text-decoration: none; padding: 8px 14px; border-radius: 6px; border: 1px solid var(--border); font-size: 0.88rem; font-weight: 600; }
     .nav a.active { background: var(--accent); color: #0f172a; border-color: var(--accent); }
-    .header-bar {
-      display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px;
-      background: var(--surface); padding: 16px 20px; border-radius: 10px; border: 1px solid var(--border); margin-bottom: 20px;
-    }
+    .panel { background: var(--surface); padding: 18px 20px; border-radius: 10px; border: 1px solid var(--border); margin-bottom: 20px; }
+    .panel-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; flex-wrap: wrap; gap: 10px; }
     h1 { font-size: 1.1rem; font-weight: 700; }
-    .sub { font-size: 0.82rem; color: var(--muted); margin-top: 3px; }
-    .toolbar-right { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
-    .filter-toggle {
-      display: flex; align-items: center; gap: 7px; font-size: 0.84rem; color: var(--text);
-      background: #0f172a; border: 1px solid var(--border); padding: 7px 12px; border-radius: 6px; cursor: pointer;
+    .status-pill { font-size: 0.8rem; padding: 4px 10px; border-radius: 99px; background: rgba(56, 189, 248, 0.15); color: var(--accent); }
+    textarea {
+      width: 100%; height: 165px; background: #0f172a; color: var(--text); border: 1px solid var(--border);
+      border-radius: 8px; padding: 12px; font-family: monospace; font-size: 0.82rem; resize: vertical; margin-bottom: 12px;
     }
+    .actions { display: flex; gap: 10px; flex-wrap: wrap; }
     button {
-      background: var(--accent); color: #0f172a; border: none; padding: 8px 14px;
-      border-radius: 6px; font-weight: 600; cursor: pointer; font-size: 0.85rem;
+      background: var(--accent); color: #0f172a; border: none; padding: 9px 16px;
+      border-radius: 6px; font-weight: 600; cursor: pointer; font-size: 0.9rem;
     }
-    button.close-btn { background: transparent; color: var(--muted); border: 1px solid var(--border); padding: 5px 10px; font-size: 0.8rem; }
-    button.close-btn:hover { color: var(--text); border-color: var(--text); }
-
-    .table-wrap { background: var(--surface); border-radius: 8px; border: 1px solid var(--border); overflow-x: auto; margin-bottom: 20px; }
+    button.secondary { background: transparent; color: var(--text); border: 1px solid var(--border); }
+    button.go { background: var(--ok); color: #0f172a; }
+    .table-wrap { background: var(--surface); border-radius: 8px; border: 1px solid var(--border); overflow-x: auto; }
     table { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
-    th, td { padding: 11px 12px; text-align: center; border-bottom: 1px solid var(--border); white-space: nowrap; }
-    th { background: rgba(15, 23, 42, 0.65); color: var(--muted); font-weight: 600; font-size: 0.75rem; text-transform: uppercase; }
-    td.left, th.left { text-align: left; }
-
-    tbody tr.match-row { cursor: pointer; transition: background 0.15s; }
-    tbody tr.match-row:hover { background: rgba(56, 189, 248, 0.08); }
-    tbody tr.match-row.selected { background: rgba(56, 189, 248, 0.16); outline: 1px solid var(--accent); }
-
-    .prob { font-weight: 700; }
-    .fair { display: block; font-size: 0.72rem; color: var(--muted); font-weight: 400; }
-    .hi { color: var(--hi); }
-    .empty-state { text-align: center; padding: 45px; color: var(--muted); }
-
-    .audit-panel {
-      display: none;
-      background: var(--surface);
-      border: 1px solid var(--accent);
-      border-radius: 10px;
-      padding: 18px 20px;
-      margin-bottom: 24px;
-    }
-    .audit-panel.visible { display: block; }
-    .audit-header {
-      display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;
-      padding-bottom: 12px; border-bottom: 1px solid var(--border); margin-bottom: 16px;
-    }
-    .audit-title { font-size: 1.02rem; font-weight: 700; color: var(--accent); }
-    .formula-box {
-      background: #0f172a; border: 1px solid var(--border); border-radius: 8px;
-      padding: 10px 14px; font-size: 0.82rem; color: var(--muted); margin-bottom: 16px;
-      display: flex; flex-wrap: wrap; gap: 18px; justify-content: space-between;
-    }
-    .formula-box strong { color: var(--text); }
-    .audit-grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(460px, 1fr));
-      gap: 16px;
-    }
-    .team-card {
-      background: var(--surface-alt);
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      overflow: hidden;
-    }
-    .team-card-header {
-      padding: 10px 14px;
-      background: rgba(15, 23, 42, 0.7);
-      border-bottom: 1px solid var(--border);
-      display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;
-    }
-    .team-card-title { font-weight: 700; font-size: 0.9rem; }
-    .team-card-metrics { font-size: 0.8rem; color: var(--accent); font-weight: 600; }
-    .mini-table { width: 100%; border-collapse: collapse; font-size: 0.79rem; }
-    .mini-table th, .mini-table td { padding: 7px 10px; border-bottom: 1px solid rgba(51, 65, 85, 0.6); }
-    .mini-table th { font-size: 0.7rem; background: transparent; }
-    .res-pill {
-      display: inline-block; width: 20px; height: 20px; line-height: 20px; text-align: center;
-      border-radius: 4px; font-weight: 700; font-size: 0.72rem;
-    }
-    .res-G { background: rgba(34, 197, 94, 0.2); color: var(--hi); }
-    .res-E { background: rgba(234, 179, 8, 0.2); color: var(--draw); }
-    .res-P { background: rgba(239, 68, 68, 0.2); color: var(--loss); }
-    .fallback-note { padding: 24px 16px; text-align: center; color: var(--muted); font-size: 0.83rem; }
+    th, td { padding: 10px 12px; text-align: left; border-bottom: 1px solid var(--border); white-space: nowrap; }
+    th { background: rgba(15, 23, 42, 0.6); color: var(--muted); font-weight: 600; font-size: 0.76rem; text-transform: uppercase; }
+    .tag { font-size: 0.74rem; padding: 2px 7px; border-radius: 4px; font-weight: 600; }
+    .tag.db { background: rgba(34, 197, 94, 0.15); color: var(--ok); }
+    .tag.fb { background: rgba(245, 158, 11, 0.15); color: var(--warn); }
+    .empty-state { text-align: center; padding: 36px; color: var(--muted); }
   </style>
 </head>
 <body>
 
   <nav class="nav">
-    <a href="index.html" class="active">1. Pronósticos Poisson (index.html)</a>
-    <a href="proximos.html">2. Cargar Próximos (proximos.html)</a>
+    <a href="index.html">1. Pronósticos Poisson (index.html)</a>
+    <a href="proximos.html" class="active">2. Cargar Próximos (proximos.html)</a>
     <a href="data.html">3. Base Histórica PDF (data.html)</a>
   </nav>
 
-  <div class="header-bar">
-    <div>
-      <h1>PROBABILIDADES POISSON GEOMÉTRICO (FT)</h1>
-      <div class="sub">Haz clic sobre cualquier partido para ver los 10 partidos más recientes (Local/Local y Visita/Visita) usados en el cálculo</div>
+  <div class="panel">
+    <div class="panel-header">
+      <h1>CARGAR PRÓXIMOS PARTIDOS (LIGA - EQUIPO LOCAL - EQUIPO VISITANTE)</h1>
+      <span class="status-pill" id="dbStatus">Verificando base histórica...</span>
     </div>
-    <div class="toolbar-right">
-      <label class="filter-toggle">
-        <input type="checkbox" id="onlyWithHistory" checked onchange="applyFilterAndRender()" />
-        Solo cuando ambos tienen historial en PDF
-      </label>
-      <button onclick="window.location.href='proximos.html'">+ Cargar Nuevos Partidos</button>
+    <textarea id="rawPaste" placeholder="Pega aquí la lista con formato:&#10;League&#9;Match&#10;Mexico Liga MX&#9;Cruz Azul - Guadalajara&#10;Spain La Liga&#9;FC Barcelona - Atlético de Madrid"></textarea>
+    <div class="actions">
+      <button onclick="processUpcomingText()">Procesar y Calcular Promedios (Últimos 10 L/V)</button>
+      <button class="go" id="btnSendPoisson" style="display:none;" onclick="window.location.href='index.html'">Ver Probabilidades Poisson en index.html →</button>
+      <button class="secondary" onclick="clearUpcoming()">Limpiar Próximos</button>
     </div>
   </div>
 
@@ -126,356 +65,447 @@
     <table>
       <thead>
         <tr>
-          <th class="left">Hora</th>
-          <th class="left">Partido (Clic para auditar L10)</th>
-          <th>λ Local / λ Visita</th>
-          <th>1 (Local)</th>
-          <th>X (Empate)</th>
-          <th>2 (Visita)</th>
-          <th>Over 2.5 FT</th>
-          <th>Under 2.5 FT</th>
-          <th>BTTS SÍ</th>
-          <th>BTTS NO</th>
+          <th>Hora</th>
+          <th>Competición</th>
+          <th>Local (Últ. 10 Casa)</th>
+          <th>GF / GA Local</th>
+          <th>Visitante (Últ. 10 Fuera)</th>
+          <th>GF / GA Visita</th>
+          <th>Origen Datos</th>
         </tr>
       </thead>
-      <tbody id="poissonBody">
-        <tr><td colspan="10" class="empty-state">No hay partidos cargados. Ve a <strong>proximos.html</strong> para pegarlos.</td></tr>
+      <tbody id="previewBody">
+        <tr><td colspan="7" class="empty-state">Pega los próximos partidos arriba y haz clic en "Procesar".</td></tr>
       </tbody>
     </table>
   </div>
 
-  <div id="auditPanel" class="audit-panel">
-    <div class="audit-header">
-      <div class="audit-title" id="auditTitle">Detalle de Últimos 10 Partidos</div>
-      <button class="close-btn" onclick="closeAuditPanel()">Cerrar detalle ✕</button>
-    </div>
-    <div class="formula-box" id="formulaBox"></div>
-    <div class="audit-grid" id="auditGrid"></div>
-  </div>
-
 <script>
+  const HISTORY_KEY = 'BETAGS_BETMINES_API_DATA_V1';
   const UPCOMING_KEY = 'BETAGS_PROXIMOS_POISSON_V1';
-  let loadedMatches = [];
-  let visibleMatches = [];
-  let selectedIndex = null;
 
-  function resolveRecentGoals(rm, isHome) {
-    if (!rm) return { gf: 0, ga: 0, outcome: 'E' };
+  const TEAM_ALIASES = {
+    'man city': 'manchester city',
+    'man utd': 'manchester united',
+    'nottm forest': 'nottingham forest',
+    'leeds utd': 'leeds united',
+    'sheff utd': 'sheffield united',
+    'sheff wed': 'sheffield wednesday',
+    'wolves': 'wolverhampton wanderers',
+    'spurs': 'tottenham hotspur',
+    'west ham': 'west ham united',
+    'newcastle': 'newcastle united',
+    'brighton': 'brighton & hove albion',
+    'leicester': 'leicester city',
+    'ipswich': 'ipswich town',
+    'atletico': 'atletico madrid',
+    'atletico de madrid': 'atletico madrid',
+    'athletic club': 'athletic bilbao',
+    'internacional': 'sc internacional',
+    'inter rs': 'sc internacional',
+    'cruzeiro': 'cruzeiro ec',
+    'atletico mineiro': 'atletico mg',
+    'athletico pr': 'athletico paranaense',
+    'sao paulo': 'sao paulo fc',
+    'botafogo': 'botafogo fr',
+    'vitoria': 'ec vitoria',
+    'vasco da gama': 'cr vasco da gama',
+    'bragantino': 'red bull bragantino',
+    'fluminense': 'fluminense fc',
+    'gremio': 'gremio fbpa',
+    'palmeiras': 'se palmeiras',
+    'corinthians': 'sc corinthians paulista',
+    'santos': 'santos fc',
+    'flamengo': 'cr flamengo',
+    'afc bournemouth': 'bournemouth',
+    'fsv mainz 05': 'mainz 05',
+    'fc koln': '1 fc koln',
+    '1 fc koln': '1 fc koln',
+    'koln': '1 fc koln',
+    'elversberg': 'sv elversberg',
+    'sv elversberg': 'sv elversberg',
+    'vfb stuttgart': 'stuttgart',
+    'fc bayern munchen': 'bayern munich',
+    'vfl wolfsburg': 'wolfsburg',
+    'fc union berlin': 'union berlin',
+    'sc freiburg': 'freiburg',
+    'borussia monchengladbach': 'monchengladbach',
+    'bayer 04 leverkusen': 'bayer leverkusen',
+    'olympiacos f c': 'olympiacos',
+    'losc lille': 'lille',
+    'olympique marseille': 'marseille'
+  };
 
-    const rawGf = rm.gf !== undefined ? rm.gf : rm.home_goals;
-    const rawGa = rm.ga !== undefined ? rm.ga : rm.away_goals;
+  const STOP_WORDS = new Set([
+    'fc', 'cf', 'sc', 'ec', 'cr', 'se', 'cd', 'sd', 'ud', 'ac', 'as', 'fk', 'sk', 'afc', 'vfl', 'vfb', 'fsv', 'sv',
+    'inter', 'united', 'utd', 'city', 'real', 'club', 'deportivo', 'atletico', 'sporting'
+  ]);
 
-    let gf = (rawGf !== undefined && rawGf !== null && rawGf !== '') ? Number(rawGf) : NaN;
-    let ga = (rawGa !== undefined && rawGa !== null && rawGa !== '') ? Number(rawGa) : NaN;
+  let historyMatches = [];
+  let validScoredHistory = [];
 
-    if (!Number.isFinite(gf) || !Number.isFinite(ga)) {
-      const scoreVal = rm.ft_score || rm.ft || '';
-      const m = String(scoreVal).match(/(\d+)\s*-\s*(\d+)/);
-      if (m) {
-        const hg = Number(m[1]);
-        const ag = Number(m[2]);
-        gf = isHome ? hg : ag;
-        ga = isHome ? ag : hg;
-      } else {
-        gf = 0;
-        ga = 0;
+  function parseMatchTimestamp(m) {
+    if (Number.isFinite(Number(m.timestamp)) && Number(m.timestamp) > 100000000000) {
+      return Number(m.timestamp);
+    }
+
+    const dateStr = String(m.date || '').trim();
+    if (!dateStr) return 0;
+
+    const months = {
+      ene: 0, feb: 1, mar: 2, abr: 3, may: 4, jun: 5,
+      jul: 6, ago: 7, sep: 8, set: 8, oct: 9, nov: 10, dic: 11,
+      jan: 0, apr: 3, aug: 7, dec: 11
+    };
+
+    const esMatch = dateStr.match(/(\d{1,2})\s+([a-záéíóú]{3,4})\s+(\d{4})(?:\s+(\d{1,2}):(\d{2}))?/i);
+    if (esMatch) {
+      const day = parseInt(esMatch[1], 10);
+      const monKey = esMatch[2].toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').slice(0, 3);
+      const mon = months[monKey] ?? 0;
+      const year = parseInt(esMatch[3], 10);
+      const hour = esMatch[4] ? parseInt(esMatch[4], 10) : 0;
+      const min = esMatch[5] ? parseInt(esMatch[5], 10) : 0;
+      return new Date(year, mon, day, hour, min).getTime();
+    }
+
+    const parsed = Date.parse(dateStr);
+    return Number.isFinite(parsed) ? parsed : 0;
+  }
+
+  function extractGoalsFromMatch(m) {
+    let hg = (m.home_goals !== undefined && m.home_goals !== null && m.home_goals !== '')
+      ? Number(m.home_goals) : NaN;
+    let ag = (m.away_goals !== undefined && m.away_goals !== null && m.away_goals !== '')
+      ? Number(m.away_goals) : NaN;
+
+    if (!Number.isFinite(hg) || !Number.isFinite(ag)) {
+      const scoreStr = m.ft_score || m.ht_score || '';
+      const match = String(scoreStr).match(/(\d+)\s*-\s*(\d+)/);
+      if (match) {
+        hg = Number(match[1]);
+        ag = Number(match[2]);
       }
     }
 
-    let outcome = rm.outcome || rm.res;
-    if (!outcome || !['G', 'E', 'P'].includes(outcome)) {
-      if (gf > ga) outcome = 'G';
-      else if (gf < ga) outcome = 'P';
-      else outcome = 'E';
+    if (Number.isFinite(hg) && Number.isFinite(ag)) {
+      return { hg, ag, ft_score: m.ft_score || `${hg}-${ag}` };
     }
-
-    return { gf, ga, outcome };
+    return null;
   }
 
-  function hydrateStatsObj(statsObj, isHome) {
-    const safeObj = statsObj || {};
-    const rawList = Array.isArray(safeObj.recentMatches)
-      ? safeObj.recentMatches
-      : (Array.isArray(safeObj.matches) ? safeObj.matches : []);
-
-    const hydratedList = rawList.map(rm => {
-      const g = resolveRecentGoals(rm, isHome);
-      return {
-        date: rm.date || rm.dt || '-',
-        league: rm.league || rm.lg || '-',
-        home_team: rm.home_team || rm.ht || '-',
-        away_team: rm.away_team || rm.at || '-',
-        ft_score: rm.ft_score || rm.ft || `${g.gf}-${g.ga}`,
-        ht_score: rm.ht_score || rm.ht_s || '-',
-        gf: g.gf,
-        ga: g.ga,
-        outcome: g.outcome
-      };
-    });
-
-    if (hydratedList.length > 0) {
-      const totalGF = hydratedList.reduce((acc, x) => acc + x.gf, 0);
-      const totalGA = hydratedList.reduce((acc, x) => acc + x.ga, 0);
-      const avgGF = safeObj.avgGF !== undefined && safeObj.avgGF !== null && Number.isFinite(Number(safeObj.avgGF))
-        ? Number(safeObj.avgGF)
-        : +(totalGF / hydratedList.length).toFixed(3);
-      const avgGA = safeObj.avgGA !== undefined && safeObj.avgGA !== null && Number.isFinite(Number(safeObj.avgGA))
-        ? Number(safeObj.avgGA)
-        : +(totalGA / hydratedList.length).toFixed(3);
-
-      return {
-        ...safeObj,
-        games: safeObj.games || hydratedList.length,
-        totalGF: safeObj.totalGF ?? totalGF,
-        totalGA: safeObj.totalGA ?? totalGA,
-        avgGF,
-        avgGA,
-        recentMatches: hydratedList
-      };
-    }
-
+  function hydrateStoredMatch(c) {
+    if (!c) return null;
+    if (c.home_team !== undefined && c.away_team !== undefined) return c;
     return {
-      ...safeObj,
-      games: Number(safeObj.games) || 0,
-      avgGF: Number(safeObj.avgGF) || 1.20,
-      avgGA: Number(safeObj.avgGA) || 1.20,
-      recentMatches: []
+      id: c.id,
+      timestamp: c.ts || 0,
+      strategy: c.st || '-',
+      market: c.mk || '-',
+      odd: c.od ?? null,
+      date: c.dt || '-',
+      league: c.lg || '',
+      home_team: c.ht || '-',
+      away_team: c.at || '-',
+      match_name: c.mn || `${c.ht || '-'} vs ${c.at || '-'}`,
+      home_goals: c.hg ?? null,
+      away_goals: c.ag ?? null,
+      ft_score: c.ft ?? null,
+      ht_score: c.ht_s ?? null,
+      odds_1x2: c.o1x2 ?? null,
+      positions: c.pos ?? null,
+      result: c.res || (c.win ? 'Winning' : 'Losing'),
+      is_win: Boolean(c.win)
     };
-  }
-
-  function normalizeUpcomingMatch(m) {
-    if (!m) return null;
-    const homeTeam = m.homeTeam || m.home_team || '-';
-    const awayTeam = m.awayTeam || m.away_team || '-';
-    const competition = m.competition || m.league || 'Liga';
-    const time = m.time && String(m.time).trim() !== '' ? String(m.time).trim() : '-';
-    const homeStats = hydrateStatsObj(m.homeStats, true);
-    const awayStats = hydrateStatsObj(m.awayStats, false);
-    const homeSource = m.homeSource || (homeStats.games > 0 ? `PDF L10 (${homeStats.games}P)` : 'Base');
-    const awaySource = m.awaySource || (awayStats.games > 0 ? `PDF L10 (${awayStats.games}P)` : 'Base');
-
-    return {
-      ...m,
-      competition,
-      time,
-      homeTeam,
-      awayTeam,
-      homeStats,
-      awayStats,
-      homeSource,
-      awaySource
-    };
-  }
-
-  /**
-   * Requiere historial en PDF tanto para el equipo Local (en casa) como para el Visitante (fuera)
-   */
-  function hasBothTeamsHistory(m) {
-    const hg = (m.homeStats?.recentMatches?.length || 0) > 0 || (m.homeStats?.games || 0) > 0;
-    const ag = (m.awayStats?.recentMatches?.length || 0) > 0 || (m.awayStats?.games || 0) > 0;
-    return hg && ag;
   }
 
   window.addEventListener('DOMContentLoaded', () => {
-    const raw = localStorage.getItem(UPCOMING_KEY);
-    if (!raw) return;
     try {
-      const parsed = JSON.parse(raw);
-      const matches = Array.isArray(parsed) ? parsed : (Array.isArray(parsed?.data) ? parsed.data : []);
-      if (matches.length > 0) {
-        loadedMatches = matches.map(normalizeUpcomingMatch).filter(Boolean);
-        applyFilterAndRender();
+      const raw = localStorage.getItem(HISTORY_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        const rawList = Array.isArray(parsed.data) ? parsed.data : [];
+        historyMatches = rawList.map(hydrateStoredMatch).filter(Boolean);
+        validScoredHistory = historyMatches
+          .map((m, idx) => {
+            const goals = extractGoalsFromMatch(m);
+            if (!goals) return null;
+            return {
+              ...m,
+              _origIdx: idx,
+              _ts: parseMatchTimestamp(m),
+              hg: goals.hg,
+              ag: goals.ag,
+              ft_score: goals.ft_score
+            };
+          })
+          .filter(Boolean);
       }
     } catch (e) {}
+
+    const statusEl = document.getElementById('dbStatus');
+    statusEl.textContent = validScoredHistory.length > 0
+      ? `Base histórica activa: ${validScoredHistory.length} partidos con marcador (de ${historyMatches.length})`
+      : 'Sin marcadores válidos en data.html (usará promedios base como respaldo)';
+
+    const savedUpcoming = localStorage.getItem(UPCOMING_KEY);
+    if (savedUpcoming) {
+      try {
+        const list = JSON.parse(savedUpcoming);
+        if (list.length > 0) renderPreview(list);
+      } catch (e) {}
+    }
   });
 
-  function applyFilterAndRender() {
-    const onlyBothHist = document.getElementById('onlyWithHistory').checked;
-    visibleMatches = onlyBothHist ? loadedMatches.filter(hasBothTeamsHistory) : loadedMatches;
-    selectedIndex = null;
-    document.getElementById('auditPanel').classList.remove('visible');
-    renderPoissonTable(visibleMatches);
+  function normalizeTeamName(name) {
+    const clean = String(name || '').toLowerCase()
+      .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^a-z0-9\s]/g, ' ')
+      .replace(/\s+/g, ' ').trim();
+    return TEAM_ALIASES[clean] || clean;
   }
 
-  function factorial(n) {
-    if (n <= 1) return 1;
-    let res = 1;
-    for (let i = 2; i <= n; i++) res *= i;
-    return res;
+  function coreTokens(name) {
+    return normalizeTeamName(name)
+      .split(' ')
+      .filter(tok => tok.length >= 3 && !STOP_WORDS.has(tok));
   }
 
-  function poissonPMF(k, lambda) {
-    if (lambda <= 0) return k === 0 ? 1 : 0;
-    return (Math.pow(lambda, k) * Math.exp(-lambda)) / factorial(k);
+  function isSameTeam(dbTeam, targetTeam) {
+    const a = normalizeTeamName(dbTeam || '');
+    const b = normalizeTeamName(targetTeam || '');
+    if (!a || !b) return false;
+    if (a === b) return true;
+
+    const tokA = coreTokens(a);
+    const tokB = coreTokens(b);
+    if (tokA.length === 0 || tokB.length === 0) return false;
+
+    const strA = tokA.join(' ');
+    const strB = tokB.join(' ');
+    if (strA === strB) return true;
+
+    if (strA.length >= 6 && new RegExp(`\\b${strA}\\b`).test(strB)) return true;
+    if (strB.length >= 6 && new RegExp(`\\b${strB}\\b`).test(strA)) return true;
+
+    return false;
   }
 
-  function calculateGeometricPoisson(homeGF, homeGA, awayGF, awayGA) {
-    const lambdaHome = Math.sqrt(Math.max(0.05, Number(homeGF) || 0.05) * Math.max(0.05, Number(awayGA) || 0.05));
-    const lambdaAway = Math.sqrt(Math.max(0.05, Number(awayGF) || 0.05) * Math.max(0.05, Number(homeGA) || 0.05));
+  function getLast10SplitStats(teamName, isHome, fallbackGF, fallbackGA) {
+    const valid = validScoredHistory
+      .filter(m => isHome ? isSameTeam(m.home_team, teamName) : isSameTeam(m.away_team, teamName))
+      .sort((a, b) => {
+        if (b._ts !== a._ts) return b._ts - a._ts;
+        return b._origIdx - a._origIdx;
+      })
+      .slice(0, 10);
 
-    const maxGoals = 10;
-    let pHome = 0, pDraw = 0, pAway = 0;
-    let pOver25 = 0, pBttsYes = 0, totalMass = 0;
+    if (valid.length === 0) {
+      return {
+        games: 0,
+        totalGF: 0,
+        totalGA: 0,
+        avgGF: fallbackGF,
+        avgGA: fallbackGA,
+        recentMatches: []
+      };
+    }
 
-    for (let h = 0; h <= maxGoals; h++) {
-      const ph = poissonPMF(h, lambdaHome);
-      for (let a = 0; a <= maxGoals; a++) {
-        const pa = poissonPMF(a, lambdaAway);
-        const prob = ph * pa;
-        totalMass += prob;
+    let gf = 0, ga = 0;
+    const detailedMatches = [];
 
-        if (h > a) pHome += prob;
-        else if (h === a) pDraw += prob;
-        else pAway += prob;
+    for (const m of valid) {
+      const teamGF = Number(isHome ? m.hg : m.ag);
+      const teamGA = Number(isHome ? m.ag : m.hg);
+      gf += teamGF;
+      ga += teamGA;
 
-        if (h + a > 2.5) pOver25 += prob;
-        if (h > 0 && a > 0) pBttsYes += prob;
+      let outcome = 'E';
+      if (teamGF > teamGA) outcome = 'G';
+      else if (teamGF < teamGA) outcome = 'P';
+
+      detailedMatches.push({
+        date: m.date || '-',
+        league: m.league || '-',
+        home_team: m.home_team,
+        away_team: m.away_team,
+        ft_score: m.ft_score || `${m.hg}-${m.ag}`,
+        ht_score: m.ht_score || '-',
+        gf: teamGF,
+        ga: teamGA,
+        outcome
+      });
+    }
+
+    const avgGF = +(gf / valid.length).toFixed(3);
+    const avgGA = +(ga / valid.length).toFixed(3);
+
+    return {
+      games: valid.length,
+      totalGF: gf,
+      totalGA: ga,
+      avgGF,
+      avgGA,
+      recentMatches: detailedMatches
+    };
+  }
+
+  function splitMatchDash(matchStr) {
+    const clean = String(matchStr || '').trim();
+    const spacedIdx = clean.indexOf(' - ');
+    if (spacedIdx !== -1) {
+      return {
+        homeTeam: clean.slice(0, spacedIdx).trim(),
+        awayTeam: clean.slice(spacedIdx + 3).trim()
+      };
+    }
+    const singleIdx = clean.indexOf('-');
+    if (singleIdx !== -1) {
+      return {
+        homeTeam: clean.slice(0, singleIdx).trim(),
+        awayTeam: clean.slice(singleIdx + 1).trim()
+      };
+    }
+    return { homeTeam: clean, awayTeam: '' };
+  }
+
+  function parseUpcomingPaste(rawText) {
+    const normalized = String(rawText || '').replace(/\r/g, '').trim();
+    const results = [];
+
+    const lines = normalized.split('\n').map(l => l.trim()).filter(Boolean);
+    for (const line of lines) {
+      if (/^League\s+Match$/i.test(line)) continue;
+
+      let competition = '';
+      let matchPart = '';
+
+      if (line.includes('\t')) {
+        const cols = line.split('\t').map(c => c.trim()).filter(Boolean);
+        if (cols.length >= 2) {
+          competition = cols[0];
+          matchPart = cols.slice(1).join(' ');
+        }
+      } else if (line.includes(' - ')) {
+        const parts = line.split(/\s{2,}/).map(p => p.trim()).filter(Boolean);
+        if (parts.length >= 2) {
+          competition = parts[0];
+          matchPart = parts.slice(1).join(' ');
+        } else {
+          const dashCount = (line.match(/\s-\s/g) || []).length;
+          if (dashCount >= 2) {
+            const firstDash = line.indexOf(' - ');
+            const beforeFirst = line.slice(0, firstDash).trim();
+            const words = beforeFirst.split(/\s+/);
+            if (words.length >= 2) {
+              competition = words.slice(0, -1).join(' ');
+              matchPart = words[words.length - 1] + line.slice(firstDash);
+            }
+          }
+        }
+      }
+
+      if (competition && matchPart && matchPart.includes('-')) {
+        const { homeTeam, awayTeam } = splitMatchDash(matchPart);
+        if (homeTeam && awayTeam) {
+          const homeL10 = getLast10SplitStats(homeTeam, true, 1.35, 1.25);
+          const awayL10 = getLast10SplitStats(awayTeam, false, 1.15, 1.35);
+
+          results.push({
+            competition,
+            time: '-',
+            homeTeam,
+            awayTeam,
+            homeStats: homeL10,
+            awayStats: awayL10,
+            homeSource: homeL10.games > 0 ? `PDF L10 (${homeL10.games}P)` : 'Base 1.35/1.25',
+            awaySource: awayL10.games > 0 ? `PDF L10 (${awayL10.games}P)` : 'Base 1.15/1.35'
+          });
+        }
       }
     }
 
-    pHome /= totalMass;
-    pDraw /= totalMass;
-    pAway /= totalMass;
-    pOver25 /= totalMass;
-    const pUnder25 = 1 - pOver25;
-    pBttsYes /= totalMass;
-    const pBttsNo = 1 - pBttsYes;
+    if (results.length > 0) return results;
 
-    return { lambdaHome, lambdaAway, pHome, pDraw, pAway, pOver25, pUnder25, pBttsYes, pBttsNo };
-  }
+    const cleaned = normalized.replace(/^Competition[\s\S]*?Match\s*/i, '');
+    const blocks = cleaned.split(/\bstats\b/i).map(b => b.trim()).filter(Boolean);
 
-  function fmtCell(prob) {
-    const pct = (prob * 100).toFixed(1);
-    const fairOdd = prob > 0.001 ? (1 / prob).toFixed(2) : '-';
-    const cls = prob >= 0.58 ? 'prob hi' : 'prob';
-    return `<span class="${cls}">${pct}%</span><span class="fair">@${fairOdd}</span>`;
-  }
+    for (const block of blocks) {
+      const coreMatch = block.match(/\bhome\s+([^\t\n]+?)\s+(\d{1,2}:\d{2})\s+([^\t\n]+?)\s+away\b/i);
+      if (!coreMatch) continue;
 
-  function renderPoissonTable(matches) {
-    const tbody = document.getElementById('poissonBody');
-    if (!matches || matches.length === 0) {
-      tbody.innerHTML = '<tr><td colspan="10" class="empty-state">No hay partidos donde ambos equipos tengan historial en el PDF.</td></tr>';
-      return;
+      const homeTeam = coreMatch[1].trim();
+      const time = coreMatch[2].trim();
+      const awayTeam = coreMatch[3].trim();
+
+      const beforeCore = block.slice(0, coreMatch.index).trim();
+      const afterCore = block.slice(coreMatch.index + coreMatch[0].length).trim();
+
+      const compMatch = beforeCore.match(/^([^\n\t0-9]+?)(?=\s+\d|\n|\t)/);
+      const competition = compMatch ? compMatch[1].trim() : 'Liga';
+
+      const leftNums = (beforeCore.match(/\d+\.\d+/g) || []).map(Number);
+      const pastedHomeGA = leftNums.length >= 3 && leftNums[1] > 0 ? leftNums[1] : 1.25;
+      const pastedHomeGF = leftNums.length >= 3 && leftNums[2] > 0 ? leftNums[2] : 1.35;
+
+      const rightNums = (afterCore.match(/\d+\.\d+/g) || []).map(Number);
+      const pastedAwayGF = rightNums.length >= 3 && rightNums[1] > 0 ? rightNums[1] : 1.15;
+      const pastedAwayGA = rightNums.length >= 3 && rightNums[2] > 0 ? rightNums[2] : 1.35;
+
+      const homeL10 = getLast10SplitStats(homeTeam, true, pastedHomeGF, pastedHomeGA);
+      const awayL10 = getLast10SplitStats(awayTeam, false, pastedAwayGF, pastedAwayGA);
+
+      results.push({
+        competition,
+        time,
+        homeTeam,
+        awayTeam,
+        homeStats: homeL10,
+        awayStats: awayL10,
+        homeSource: homeL10.games > 0 ? `PDF L10 (${homeL10.games}P)` : 'Tabla Pegada',
+        awaySource: awayL10.games > 0 ? `PDF L10 (${awayL10.games}P)` : 'Tabla Pegada'
+      });
     }
 
-    tbody.innerHTML = matches.map((m, idx) => {
-      const res = calculateGeometricPoisson(
-        m.homeStats.avgGF, m.homeStats.avgGA,
-        m.awayStats.avgGF, m.awayStats.avgGA
-      );
-      const isSelected = selectedIndex === idx ? 'selected' : '';
-
-      return `
-        <tr class="match-row ${isSelected}" onclick="selectMatch(${idx})">
-          <td class="left">${m.time}</td>
-          <td class="left">
-            <strong>${m.homeTeam}</strong> vs <strong>${m.awayTeam}</strong>
-            <span class="fair">${m.competition} (${m.homeSource} | ${m.awaySource})</span>
-          </td>
-          <td><strong>${res.lambdaHome.toFixed(2)}</strong> / <strong>${res.lambdaAway.toFixed(2)}</strong></td>
-          <td>${fmtCell(res.pHome)}</td>
-          <td>${fmtCell(res.pDraw)}</td>
-          <td>${fmtCell(res.pAway)}</td>
-          <td>${fmtCell(res.pOver25)}</td>
-          <td>${fmtCell(res.pUnder25)}</td>
-          <td>${fmtCell(res.pBttsYes)}</td>
-          <td>${fmtCell(res.pBttsNo)}</td>
-        </tr>
-      `;
-    }).join('');
+    return results;
   }
 
-  function selectMatch(idx) {
-    selectedIndex = idx;
-    renderPoissonTable(visibleMatches);
+  function processUpcomingText() {
+    const raw = document.getElementById('rawPaste').value.trim();
+    if (!raw) return alert('Pega primero los partidos en el cuadro de texto.');
 
-    const m = visibleMatches[idx];
-    if (!m) return;
-
-    const res = calculateGeometricPoisson(
-      m.homeStats.avgGF, m.homeStats.avgGA,
-      m.awayStats.avgGF, m.awayStats.avgGA
-    );
-
-    document.getElementById('auditTitle').textContent =
-      `Muestra Histórica L10: ${m.homeTeam} (Local) vs ${m.awayTeam} (Visitante)`;
-
-    document.getElementById('formulaBox').innerHTML = `
-      <div><strong>λ Local:</strong> √(GF_Local ${Number(m.homeStats.avgGF).toFixed(2)} × GA_Visita ${Number(m.awayStats.avgGA).toFixed(2)}) = <strong>${res.lambdaHome.toFixed(3)} goles</strong></div>
-      <div><strong>λ Visitante:</strong> √(GF_Visita ${Number(m.awayStats.avgGF).toFixed(2)} × GA_Local ${Number(m.homeStats.avgGA).toFixed(2)}) = <strong>${res.lambdaAway.toFixed(3)} goles</strong></div>
-      <div><strong>Total Esperado:</strong> ${(res.lambdaHome + res.lambdaAway).toFixed(2)} goles</div>
-    `;
-
-    document.getElementById('auditGrid').innerHTML = `
-      ${renderTeamHistoryCard(m.homeTeam, 'LOCAL (En Casa)', m.homeStats)}
-      ${renderTeamHistoryCard(m.awayTeam, 'VISITANTE (Fuera)', m.awayStats)}
-    `;
-
-    const panel = document.getElementById('auditPanel');
-    panel.classList.add('visible');
-    panel.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-  }
-
-  function renderTeamHistoryCard(teamName, roleLabel, statsObj) {
-    const list = Array.isArray(statsObj.recentMatches) ? statsObj.recentMatches : [];
-
-    if (list.length === 0) {
-      return `
-        <div class="team-card">
-          <div class="team-card-header">
-            <span class="team-card-title">${teamName} — ${roleLabel}</span>
-            <span class="team-card-metrics">GF: ${Number(statsObj.avgGF).toFixed(2)} | GA: ${Number(statsObj.avgGA).toFixed(2)}</span>
-          </div>
-          <div class="fallback-note">
-            No se encontraron partidos previos de <strong>${teamName}</strong> en esta condición dentro de <code>data.html</code>.<br/>
-            Se están usando los promedios base/pegados (GF ${Number(statsObj.avgGF).toFixed(2)} / GA ${Number(statsObj.avgGA).toFixed(2)}).
-          </div>
-        </div>
-      `;
+    const parsed = parseUpcomingPaste(raw);
+    if (parsed.length === 0) {
+      return alert('No se detectaron partidos con el formato esperado (League / Local - Visitante).');
     }
 
-    const rowsHtml = list.map((rm, i) => `
+    localStorage.setItem(UPCOMING_KEY, JSON.stringify(parsed));
+    renderPreview(parsed);
+  }
+
+  function clearUpcoming() {
+    localStorage.removeItem(UPCOMING_KEY);
+    document.getElementById('rawPaste').value = '';
+    document.getElementById('btnSendPoisson').style.display = 'none';
+    document.getElementById('previewBody').innerHTML = '<tr><td colspan="7" class="empty-state">Lista limpiada.</td></tr>';
+  }
+
+  function renderPreview(list) {
+    document.getElementById('btnSendPoisson').style.display = 'inline-block';
+    document.getElementById('previewBody').innerHTML = list.map(m => `
       <tr>
-        <td>${i + 1}</td>
-        <td class="left">${rm.date}</td>
-        <td class="left"><strong>${rm.home_team}</strong> vs <strong>${rm.away_team}</strong></td>
-        <td><strong>${rm.ft_score}</strong></td>
-        <td>${rm.gf}</td>
-        <td>${rm.ga}</td>
-        <td><span class="res-pill res-${rm.outcome}">${rm.outcome}</span></td>
+        <td>${m.time}</td>
+        <td>${m.competition}</td>
+        <td><strong>${m.homeTeam}</strong></td>
+        <td>GF: <strong>${Number(m.homeStats.avgGF).toFixed(2)}</strong> | GA: <strong>${Number(m.homeStats.avgGA).toFixed(2)}</strong></td>
+        <td><strong>${m.awayTeam}</strong></td>
+        <td>GF: <strong>${Number(m.awayStats.avgGF).toFixed(2)}</strong> | GA: <strong>${Number(m.awayStats.avgGA).toFixed(2)}</strong></td>
+        <td>
+          <span class="tag ${m.homeStats.games > 0 ? 'db' : 'fb'}">L: ${m.homeSource}</span>
+          <span class="tag ${m.awayStats.games > 0 ? 'db' : 'fb'}">V: ${m.awaySource}</span>
+        </td>
       </tr>
     `).join('');
-
-    return `
-      <div class="team-card">
-        <div class="team-card-header">
-          <span class="team-card-title">${teamName} — ${roleLabel} (${list.length}P | Total ${statsObj.totalGF}GF / ${statsObj.totalGA}GA)</span>
-          <span class="team-card-metrics">Prom. GF: ${Number(statsObj.avgGF).toFixed(2)} | Prom. GA: ${Number(statsObj.avgGA).toFixed(2)}</span>
-        </div>
-        <div style="overflow-x:auto;">
-          <table class="mini-table">
-            <thead>
-              <tr>
-                <th>#</th>
-                <th class="left">Fecha</th>
-                <th class="left">Partido</th>
-                <th>FT</th>
-                <th>GF</th>
-                <th>GA</th>
-                <th>Res</th>
-              </tr>
-            </thead>
-            <tbody>${rowsHtml}</tbody>
-          </table>
-        </div>
-      </div>
-    `;
-  }
-
-  function closeAuditPanel() {
-    selectedIndex = null;
-    document.getElementById('auditPanel').classList.remove('visible');
-    renderPoissonTable(visibleMatches);
   }
 </script>
 </body>
