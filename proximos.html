@@ -20,7 +20,7 @@
     h1 { font-size: 1.1rem; font-weight: 700; }
     .status-pill { font-size: 0.8rem; padding: 4px 10px; border-radius: 99px; background: rgba(56, 189, 248, 0.15); color: var(--accent); }
     textarea {
-      width: 100%; height: 150px; background: #0f172a; color: var(--text); border: 1px solid var(--border);
+      width: 100%; height: 165px; background: #0f172a; color: var(--text); border: 1px solid var(--border);
       border-radius: 8px; padding: 12px; font-family: monospace; font-size: 0.82rem; resize: vertical; margin-bottom: 12px;
     }
     .actions { display: flex; gap: 10px; flex-wrap: wrap; }
@@ -50,10 +50,10 @@
 
   <div class="panel">
     <div class="panel-header">
-      <h1>CARGAR PRÓXIMOS PARTIDOS (FORMATO SOCCERSTATS)</h1>
+      <h1>CARGAR PRÓXIMOS PARTIDOS (LIGA - EQUIPO LOCAL - EQUIPO VISITANTE)</h1>
       <span class="status-pill" id="dbStatus">Verificando base histórica...</span>
     </div>
-    <textarea id="rawPaste" placeholder="Pega aquí la tabla completa copiada (desde Competition hasta stats)..."></textarea>
+    <textarea id="rawPaste" placeholder="Pega aquí la lista con formato:&#10;League&#9;Match&#10;Mexico Liga MX&#9;Cruz Azul - Guadalajara&#10;Spain La Liga&#9;FC Barcelona - Atlético de Madrid"></textarea>
     <div class="actions">
       <button onclick="processUpcomingText()">Procesar y Calcular Promedios (Últimos 10 L/V)</button>
       <button class="go" id="btnSendPoisson" style="display:none;" onclick="window.location.href='index.html'">Ver Probabilidades Poisson en index.html →</button>
@@ -99,6 +99,7 @@
     'leicester': 'leicester city',
     'ipswich': 'ipswich town',
     'atletico': 'atletico madrid',
+    'atletico de madrid': 'atletico madrid',
     'athletic club': 'athletic bilbao',
     'internacional': 'sc internacional',
     'inter rs': 'sc internacional',
@@ -115,11 +116,24 @@
     'palmeiras': 'se palmeiras',
     'corinthians': 'sc corinthians paulista',
     'santos': 'santos fc',
-    'flamengo': 'cr flamengo'
+    'flamengo': 'cr flamengo',
+    'afc bournemouth': 'bournemouth',
+    'fsv mainz 05': 'mainz 05',
+    'fc koln': 'koln',
+    'vfb stuttgart': 'stuttgart',
+    'fc bayern munchen': 'bayern munich',
+    'vfl wolfsburg': 'wolfsburg',
+    'fc union berlin': 'union berlin',
+    'sc freiburg': 'freiburg',
+    'borussia monchengladbach': 'monchengladbach',
+    'bayer 04 leverkusen': 'bayer leverkusen',
+    'olympiacos f c': 'olympiacos',
+    'losc lille': 'lille',
+    'olympique marseille': 'marseille'
   };
 
   const STOP_WORDS = new Set([
-    'fc', 'cf', 'sc', 'ec', 'cr', 'se', 'cd', 'sd', 'ud', 'ac', 'as', 'fk', 'sk',
+    'fc', 'cf', 'sc', 'ec', 'cr', 'se', 'cd', 'sd', 'ud', 'ac', 'as', 'fk', 'sk', 'afc', 'vfl', 'vfb', 'fsv',
     'inter', 'united', 'utd', 'city', 'real', 'club', 'deportivo', 'atletico', 'sporting'
   ]);
 
@@ -202,7 +216,7 @@
     const statusEl = document.getElementById('dbStatus');
     statusEl.textContent = validScoredHistory.length > 0
       ? `Base histórica activa: ${validScoredHistory.length} partidos con marcador (de ${historyMatches.length})`
-      : 'Sin marcadores válidos en data.html (usará GF/GA pegados como respaldo)';
+      : 'Sin marcadores válidos en data.html (usará promedios base como respaldo)';
 
     const savedUpcoming = localStorage.getItem(UPCOMING_KEY);
     if (savedUpcoming) {
@@ -214,7 +228,7 @@
   });
 
   function normalizeTeamName(name) {
-    const clean = name.toLowerCase()
+    const clean = String(name || '').toLowerCase()
       .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
       .replace(/[^a-z0-9\s]/g, ' ')
       .replace(/\s+/g, ' ').trim();
@@ -227,10 +241,6 @@
       .filter(tok => tok.length >= 3 && !STOP_WORDS.has(tok));
   }
 
-  /**
-   * Coincidencia estricta: evita que nombres cortos como "Inter" se mezclen con "Internazionale",
-   * "Nacional" con "Internacional", etc.
-   */
   function isSameTeam(dbTeam, targetTeam) {
     const a = normalizeTeamName(dbTeam || '');
     const b = normalizeTeamName(targetTeam || '');
@@ -245,7 +255,6 @@
     const strB = tokB.join(' ');
     if (strA === strB) return true;
 
-    // Solo permitir subcadena si el nombre más corto tiene al menos 6 caracteres y coincide como palabra completa
     if (strA.length >= 6 && new RegExp(`\\b${strA}\\b`).test(strB)) return true;
     if (strB.length >= 6 && new RegExp(`\\b${strB}\\b`).test(strA)) return true;
 
@@ -311,13 +320,99 @@
     };
   }
 
-  function parseSoccerstatsPaste(rawText) {
-    const cleaned = rawText
-      .replace(/^Competition[\s\S]*?Match\s*/i, '')
-      .replace(/\r/g, '');
+  /**
+   * Divide "Equipo Local - Equipo Visitante" respetando nombres compuestos con guion
+   * (ej. "Brighton & Hove Albion - Aston Villa", "FC Köln - St. Pauli", "Blau-Weiß Linz - Salzburg")
+   */
+  function splitMatchDash(matchStr) {
+    const clean = String(matchStr || '').trim();
+    // Prioridad 1: guion rodeado de espacios (" - ")
+    const spacedIdx = clean.indexOf(' - ');
+    if (spacedIdx !== -1) {
+      return {
+        homeTeam: clean.slice(0, spacedIdx).trim(),
+        awayTeam: clean.slice(spacedIdx + 3).trim()
+      };
+    }
+    // Prioridad 2: guion simple
+    const singleIdx = clean.indexOf('-');
+    if (singleIdx !== -1) {
+      return {
+        homeTeam: clean.slice(0, singleIdx).trim(),
+        awayTeam: clean.slice(singleIdx + 1).trim()
+      };
+    }
+    return { homeTeam: clean, awayTeam: '' };
+  }
 
-    const blocks = cleaned.split(/\bstats\b/i).map(b => b.trim()).filter(Boolean);
+  /**
+   * Reconoce filas "Liga \t Local - Visitante" (o separadas en líneas) y también mantiene compatibilidad
+   * con el formato "home ... away" si se pega ese otro formato.
+   */
+  function parseUpcomingPaste(rawText) {
+    const normalized = String(rawText || '').replace(/\r/g, '').trim();
     const results = [];
+
+    // 1. Intentar formato nuevo: líneas con "League \t Match" o "Liga \t Local - Visitante"
+    const lines = normalized.split('\n').map(l => l.trim()).filter(Boolean);
+    for (const line of lines) {
+      if (/^League\s+Match$/i.test(line)) continue;
+
+      let competition = '';
+      let matchPart = '';
+
+      if (line.includes('\t')) {
+        const cols = line.split('\t').map(c => c.trim()).filter(Boolean);
+        if (cols.length >= 2) {
+          competition = cols[0];
+          matchPart = cols.slice(1).join(' ');
+        }
+      } else if (line.includes(' - ')) {
+        // Respaldo si se copió con espacios múltiples en vez de tabulador
+        const parts = line.split(/\s{2,}/).map(p => p.trim()).filter(Boolean);
+        if (parts.length >= 2) {
+          competition = parts[0];
+          matchPart = parts.slice(1).join(' ');
+        } else {
+          // Extraer liga conocida al inicio si todo está en un solo bloque con dos guiones
+          const dashCount = (line.match(/\s-\s/g) || []).length;
+          if (dashCount >= 2) {
+            const firstDash = line.indexOf(' - ');
+            const beforeFirst = line.slice(0, firstDash).trim();
+            const words = beforeFirst.split(/\s+/);
+            if (words.length >= 2) {
+              competition = words.slice(0, -1).join(' ');
+              matchPart = words[words.length - 1] + line.slice(firstDash);
+            }
+          }
+        }
+      }
+
+      if (competition && matchPart && matchPart.includes('-')) {
+        const { homeTeam, awayTeam } = splitMatchDash(matchPart);
+        if (homeTeam && awayTeam) {
+          const homeL10 = getLast10SplitStats(homeTeam, true, 1.35, 1.25);
+          const awayL10 = getLast10SplitStats(awayTeam, false, 1.15, 1.35);
+
+          results.push({
+            competition,
+            time: '-',
+            homeTeam,
+            awayTeam,
+            homeStats: homeL10,
+            awayStats: awayL10,
+            homeSource: homeL10.games > 0 ? `PDF L10 (${homeL10.games}P)` : 'Base 1.35/1.25',
+            awaySource: awayL10.games > 0 ? `PDF L10 (${awayL10.games}P)` : 'Base 1.15/1.35'
+          });
+        }
+      }
+    }
+
+    if (results.length > 0) return results;
+
+    // 2. Respaldo compatible con formato "home ... away ... stats"
+    const cleaned = normalized.replace(/^Competition[\s\S]*?Match\s*/i, '');
+    const blocks = cleaned.split(/\bstats\b/i).map(b => b.trim()).filter(Boolean);
 
     for (const block of blocks) {
       const coreMatch = block.match(/\bhome\s+([^\t\n]+?)\s+(\d{1,2}:\d{2})\s+([^\t\n]+?)\s+away\b/i);
@@ -334,12 +429,12 @@
       const competition = compMatch ? compMatch[1].trim() : 'Liga';
 
       const leftNums = (beforeCore.match(/\d+\.\d+/g) || []).map(Number);
-      const pastedHomeGA = leftNums.length >= 3 && leftNums[1] > 0 ? leftNums[1] : 1.20;
-      const pastedHomeGF = leftNums.length >= 3 && leftNums[2] > 0 ? leftNums[2] : 1.20;
+      const pastedHomeGA = leftNums.length >= 3 && leftNums[1] > 0 ? leftNums[1] : 1.25;
+      const pastedHomeGF = leftNums.length >= 3 && leftNums[2] > 0 ? leftNums[2] : 1.35;
 
       const rightNums = (afterCore.match(/\d+\.\d+/g) || []).map(Number);
-      const pastedAwayGF = rightNums.length >= 3 && rightNums[1] > 0 ? rightNums[1] : 1.20;
-      const pastedAwayGA = rightNums.length >= 3 && rightNums[2] > 0 ? rightNums[2] : 1.20;
+      const pastedAwayGF = rightNums.length >= 3 && rightNums[1] > 0 ? rightNums[1] : 1.15;
+      const pastedAwayGA = rightNums.length >= 3 && rightNums[2] > 0 ? rightNums[2] : 1.35;
 
       const homeL10 = getLast10SplitStats(homeTeam, true, pastedHomeGF, pastedHomeGA);
       const awayL10 = getLast10SplitStats(awayTeam, false, pastedAwayGF, pastedAwayGA);
@@ -363,9 +458,9 @@
     const raw = document.getElementById('rawPaste').value.trim();
     if (!raw) return alert('Pega primero los partidos en el cuadro de texto.');
 
-    const parsed = parseSoccerstatsPaste(raw);
+    const parsed = parseUpcomingPaste(raw);
     if (parsed.length === 0) {
-      return alert('No se detectaron partidos con el formato esperado (home EquipoLocal Hora EquipoVisitante away).');
+      return alert('No se detectaron partidos con el formato esperado (League / Local - Visitante).');
     }
 
     localStorage.setItem(UPCOMING_KEY, JSON.stringify(parsed));
