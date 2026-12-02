@@ -12,7 +12,7 @@
     :root {
       --bg: #0f172a; --surface: #1e293b; --border: #334155;
       --text: #f8fafc; --muted: #94a3b8; --accent: #38bdf8;
-      --win: #22c55e; --loss: #ef4444;
+      --win: #22c55e; --loss: #ef4444; --warn: #f59e0b;
     }
     * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, sans-serif; }
     body { background: var(--bg); color: var(--text); padding: 20px; max-width: 1280px; margin: 0 auto; }
@@ -22,7 +22,7 @@
     .top-bar {
       display: flex; flex-wrap: wrap; gap: 12px; justify-content: space-between; align-items: center;
       background: var(--surface); padding: 16px 20px; border-radius: 10px; border: 1px solid var(--border);
-      margin-bottom: 20px;
+      margin-bottom: 16px;
     }
     .title { font-size: 1.1rem; font-weight: 700; }
     .actions { display: flex; gap: 10px; flex-wrap: wrap; }
@@ -32,11 +32,26 @@
     }
     button.secondary { background: transparent; color: var(--text); border: 1px solid var(--border); }
     button.danger { background: transparent; color: var(--loss); border: 1px solid rgba(239, 68, 68, 0.4); }
+    button.warn-btn { background: var(--warn); color: #0f172a; }
     button:disabled { opacity: 0.4; cursor: not-allowed; }
-    .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; margin-bottom: 20px; }
+
+    .quota-banner {
+      display: none;
+      background: rgba(239, 68, 68, 0.12);
+      border: 1px solid rgba(239, 68, 68, 0.5);
+      border-radius: 10px;
+      padding: 14px 18px;
+      margin-bottom: 16px;
+      font-size: 0.88rem;
+      line-height: 1.45;
+    }
+    .quota-banner.visible { display: block; }
+    .quota-actions { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 10px; }
+
+    .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); gap: 12px; margin-bottom: 20px; }
     .kpi-card { background: var(--surface); padding: 14px 18px; border-radius: 8px; border: 1px solid var(--border); }
-    .kpi-label { font-size: 0.78rem; color: var(--muted); text-transform: uppercase; margin-bottom: 4px; }
-    .kpi-value { font-size: 1.35rem; font-weight: 700; }
+    .kpi-label { font-size: 0.76rem; color: var(--muted); text-transform: uppercase; margin-bottom: 4px; }
+    .kpi-value { font-size: 1.3rem; font-weight: 700; }
     .controls { display: flex; gap: 10px; margin-bottom: 14px; flex-wrap: wrap; }
     input[type="text"], select {
       background: var(--surface); border: 1px solid var(--border); color: var(--text);
@@ -71,9 +86,19 @@
     </div>
   </div>
 
+  <div id="quotaBanner" class="quota-banner">
+    <div id="quotaMessage"></div>
+    <div class="quota-actions">
+      <button class="secondary" onclick="downloadApiJson()">1. Respaldar JSON Actual</button>
+      <button class="warn-btn" onclick="replaceWithPendingPdf()">2. Limpiar Base Vieja y Cargar Solo Este PDF</button>
+      <button class="danger" onclick="hideQuotaBanner()">Cancelar</button>
+    </div>
+  </div>
+
   <div class="kpi-grid">
     <div class="kpi-card"><div class="kpi-label">Partidos en Base</div><div class="kpi-value" id="kpiTotal">0</div></div>
     <div class="kpi-card"><div class="kpi-label">Con Marcador FT Válido</div><div class="kpi-value" id="kpiValidFt">0</div></div>
+    <div class="kpi-card"><div class="kpi-label">Espacio Usado</div><div class="kpi-value" id="kpiStorage">0 KB</div></div>
     <div class="kpi-card"><div class="kpi-label">Success Rate (PDF)</div><div class="kpi-value" id="kpiSuccess">-</div></div>
     <div class="kpi-card"><div class="kpi-label">Overall ROI (PDF)</div><div class="kpi-value" id="kpiRoi">-</div></div>
     <div class="kpi-card"><div class="kpi-label">Yield Cuotas Válidas</div><div class="kpi-value" id="kpiYield">-</div></div>
@@ -105,12 +130,113 @@
 <script>
   const STORAGE_KEY = 'BETAGS_BETMINES_API_DATA_V1';
   let currentApiPayload = null;
+  let pendingPdfPayload = null;
+
+  function compactMatchForStorage(m) {
+    return {
+      id: m.id,
+      ts: m.timestamp || 0,
+      st: m.strategy,
+      mk: m.market,
+      od: m.odd,
+      dt: m.date,
+      lg: m.league,
+      ht: m.home_team,
+      at: m.away_team,
+      mn: m.match_name,
+      hg: m.home_goals,
+      ag: m.away_goals,
+      ft: m.ft_score,
+      ht_s: m.ht_score,
+      o1x2: m.odds_1x2,
+      pos: m.positions,
+      res: m.result,
+      win: m.is_win
+    };
+  }
+
+  function hydrateStoredMatch(c) {
+    if (!c) return null;
+    if (c.home_team !== undefined && c.away_team !== undefined) return c;
+    return {
+      id: c.id,
+      timestamp: c.ts || 0,
+      strategy: c.st || '-',
+      market: c.mk || '-',
+      odd: c.od ?? null,
+      date: c.dt || '-',
+      league: c.lg || '',
+      home_team: c.ht || '-',
+      away_team: c.at || '-',
+      match_name: c.mn || `${c.ht || '-'} vs ${c.at || '-'}`,
+      home_goals: c.hg ?? null,
+      away_goals: c.ag ?? null,
+      ft_score: c.ft ?? null,
+      ht_score: c.ht_s ?? null,
+      odds_1x2: c.o1x2 ?? null,
+      positions: c.pos ?? null,
+      result: c.res || (c.win ? 'Winning' : 'Losing'),
+      is_win: Boolean(c.win)
+    };
+  }
+
+  function getStorageKb() {
+    const raw = localStorage.getItem(STORAGE_KEY) || '';
+    const bytes = new Blob([raw]).size;
+    return `${(bytes / 1024).toFixed(1)} KB`;
+  }
+
+  function tryPersistPayload(payload) {
+    const compactPayload = {
+      status: payload.status,
+      source: payload.source,
+      file_name: payload.file_name,
+      generated_at: payload.generated_at,
+      total_records: payload.total_records,
+      summary: payload.summary,
+      data: (payload.data || []).map(compactMatchForStorage)
+    };
+
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(compactPayload));
+      return { ok: true };
+    } catch (err) {
+      const isQuota = err && (
+        err.name === 'QuotaExceededError' ||
+        err.name === 'NS_ERROR_DOM_QUOTA_REACHED' ||
+        err.code === 22 ||
+        err.code === 1014 ||
+        /quota/i.test(err.message || '')
+      );
+      return { ok: false, isQuota, error: err };
+    }
+  }
+
+  function hideQuotaBanner() {
+    pendingPdfPayload = null;
+    document.getElementById('quotaBanner').classList.remove('visible');
+  }
+
+  function replaceWithPendingPdf() {
+    if (!pendingPdfPayload) return;
+    localStorage.removeItem(STORAGE_KEY);
+    currentApiPayload = pendingPdfPayload;
+    const res = tryPersistPayload(currentApiPayload);
+    hideQuotaBanner();
+    if (!res.ok) {
+      alert('Este PDF individual también supera el límite de almacenamiento del navegador.');
+      return;
+    }
+    applyPayloadToUI(currentApiPayload);
+  }
 
   window.addEventListener('DOMContentLoaded', () => {
     const saved = localStorage.getItem(STORAGE_KEY);
     if (saved) {
       try {
-        currentApiPayload = JSON.parse(saved);
+        const parsed = JSON.parse(saved);
+        parsed.data = (parsed.data || []).map(hydrateStoredMatch).filter(Boolean);
+        currentApiPayload = parsed;
         applyPayloadToUI(currentApiPayload);
       } catch (err) {
         localStorage.removeItem(STORAGE_KEY);
@@ -124,18 +250,36 @@
     const btn = document.getElementById('btnUpload');
     btn.textContent = 'Procesando PDF...';
     btn.disabled = true;
+    hideQuotaBanner();
 
     try {
       const parsedPayload = await parseBetminesPdfToApi(file);
+      let mergedPayload = parsedPayload;
+
       if (currentApiPayload && Array.isArray(currentApiPayload.data)) {
         const mergedMap = new Map();
         for (const item of currentApiPayload.data) mergedMap.set(item.id, item);
         for (const item of parsedPayload.data) mergedMap.set(item.id, item);
-        currentApiPayload = rebuildPayloadSummary(Array.from(mergedMap.values()), file.name, parsedPayload.summary);
-      } else {
-        currentApiPayload = parsedPayload;
+        mergedPayload = rebuildPayloadSummary(Array.from(mergedMap.values()), file.name, parsedPayload.summary);
       }
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(currentApiPayload));
+
+      const saveRes = tryPersistPayload(mergedPayload);
+      if (!saveRes.ok && saveRes.isQuota) {
+        pendingPdfPayload = parsedPayload;
+        const usedKb = getStorageKb();
+        const currentCount = currentApiPayload ? currentApiPayload.total_records : 0;
+        document.getElementById('quotaMessage').innerHTML =
+          `<strong>Límite de almacenamiento del navegador alcanzado (The quota has been exceeded).</strong><br/>` +
+          `Actualmente tienes <strong>${currentCount} partidos</strong> ocupando <strong>${usedKb}</strong> y el nuevo archivo (<strong>${parsedPayload.total_records} partidos</strong>) no cabe acumulado.`;
+        document.getElementById('quotaBanner').classList.add('visible');
+        return;
+      }
+
+      if (!saveRes.ok) {
+        throw saveRes.error || new Error('No se pudo guardar en localStorage.');
+      }
+
+      currentApiPayload = mergedPayload;
       applyPayloadToUI(currentApiPayload);
     } catch (err) {
       alert('Error al procesar el PDF: ' + err.message);
@@ -149,8 +293,10 @@
   function clearLocalStorageData() {
     localStorage.removeItem(STORAGE_KEY);
     currentApiPayload = null;
+    hideQuotaBanner();
     document.getElementById('kpiTotal').textContent = '0';
     document.getElementById('kpiValidFt').textContent = '0';
+    document.getElementById('kpiStorage').textContent = '0 KB';
     document.getElementById('kpiSuccess').textContent = '-';
     document.getElementById('kpiRoi').textContent = '-';
     document.getElementById('kpiYield').textContent = '-';
@@ -165,6 +311,7 @@
 
     document.getElementById('kpiTotal').textContent = payload.total_records ?? list.length;
     document.getElementById('kpiValidFt').textContent = validFtCount;
+    document.getElementById('kpiStorage').textContent = getStorageKb();
     document.getElementById('kpiSuccess').textContent = payload.summary?.success_rate !== null && payload.summary?.success_rate !== undefined
       ? `${payload.summary.success_rate}%` : `${payload.summary?.calculated_win_rate ?? 0}%`;
     document.getElementById('kpiRoi').textContent = payload.summary?.overall_roi !== null && payload.summary?.overall_roi !== undefined
